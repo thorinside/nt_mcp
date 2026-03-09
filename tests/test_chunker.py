@@ -55,10 +55,10 @@ def test_chunk_metadata(sample_plugin: PluginEntry, sample_cpp_file: Path) -> No
 
     # Full file chunk should detect filter DSP technique
     full_file = [c for c in chunks if c.chunk_type == "full_file"][0]
-    assert "filter" in full_file.dsp_techniques or len(full_file.api_functions) > 0
+    assert "filter" in full_file.dsp_techniques or len(full_file.callbacks_implemented) > 0 or len(full_file.api_calls) > 0
 
-    # Should detect NT API usage
-    has_api = any(c.api_functions for c in chunks)
+    # Should detect NT API usage (callbacks or API calls)
+    has_api = any(c.callbacks_implemented or c.api_calls for c in chunks)
     assert has_api
 
 

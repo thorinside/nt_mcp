@@ -17,7 +17,25 @@ VALID_PATTERN_TYPES = [
     "dsp_delay",
     "dsp_reverb",
     "dsp_oscillator",
+    # Callback pattern types
+    "cb_step",
+    "cb_draw",
+    "cb_construct",
+    "cb_parameterChanged",
+    "cb_midiMessage",
+    "cb_midiRealtime",
+    "cb_customUi",
+    "cb_serialise",
+    "cb_deserialise",
+    "cb_midiSysEx",
 ]
+
+
+def _meta_key_for_pattern(pt: str) -> str:
+    """Return the ChromaDB boolean metadata key for a pattern type."""
+    if pt.startswith("cb_"):
+        return f"has_cb_{pt.removeprefix('cb_')}"
+    return f"has_{pt}"
 
 
 def list_patterns(
@@ -39,8 +57,9 @@ def list_patterns(
         }
 
     # Query chunks using boolean metadata field
+    meta_key = _meta_key_for_pattern(pattern_type)
     results = db._collection.get(
-        where={f"has_{pattern_type}": True},
+        where={meta_key: True},
         limit=limit,
         include=["documents", "metadatas"],
     )
@@ -68,18 +87,21 @@ def list_patterns(
 
 
 def _pattern_summary(db: VectorDB) -> dict:
-    """Return counts per pattern type."""
-    summary = {}
-    for pt in VALID_PATTERN_TYPES:
-        try:
-            results = db._collection.get(
-                where={f"has_{pt}": True},
-                limit=10000,
-                include=[],
-            )
-            summary[pt] = len(results["ids"])
-        except Exception:
-            summary[pt] = 0
+    """Return counts per pattern type using a single query."""
+    count = db._collection.count()
+    if count == 0:
+        return {
+            "pattern_types": {pt: 0 for pt in VALID_PATTERN_TYPES},
+            "total_patterns": 0,
+        }
+
+    results = db._collection.get(limit=min(count, 15000), include=["metadatas"])
+    summary = {pt: 0 for pt in VALID_PATTERN_TYPES}
+    for meta in results["metadatas"]:
+        for pt in VALID_PATTERN_TYPES:
+            key = _meta_key_for_pattern(pt)
+            if meta.get(key):
+                summary[pt] += 1
 
     return {
         "pattern_types": summary,

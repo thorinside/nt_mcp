@@ -37,22 +37,29 @@ def search_plugins(
     language: str | None = None,
     api_functions: list[str] | None = None,
     dsp_techniques: list[str] | None = None,
+    include_full_file: bool = False,
 ) -> list[dict]:
     """Search community Disting NT plugin code by semantic similarity.
+
+    Returns targeted code chunks (functions, parameter definitions, factory structs).
+    Full-file and readme chunks are excluded by default for better result quality.
 
     Args:
         query: Natural language description of what you're looking for
         top_k: Number of results to return (default 5)
         category: Filter by plugin category
         language: Filter by language: "cpp" or "lua"
-        api_functions: Filter by NT API functions used (e.g. ["NT_wavetable"])
+        api_functions: Filter by factory callbacks (e.g. ["step", "draw"]) or
+            NT extern functions (e.g. ["NT_drawText", "NT_setParameterRange"]).
+            Uses OR semantics — matches chunks using ANY of the listed functions.
         dsp_techniques: Filter by DSP techniques (e.g. ["filter", "delay"])
+        include_full_file: Include full_file and readme chunks (default False)
     """
     if not query or not query.strip():
         return [{"error": "query must be a non-empty string"}]
     top_k = max(1, min(top_k, 50))
     results = _search_plugins(
-        _get_db(), query, top_k, category, language, api_functions, dsp_techniques,
+        _get_db(), query, top_k, category, language, api_functions, dsp_techniques, include_full_file,
     )
     return [r.model_dump() for r in results]
 
@@ -88,7 +95,10 @@ def list_patterns(
     Args:
         pattern_type: One of: midi_handling, wavetable_access, parameter_mapping,
             custom_ui, sample_playback, audio_routing, cv_processing,
-            dsp_filter, dsp_delay, dsp_reverb, dsp_oscillator
+            dsp_filter, dsp_delay, dsp_reverb, dsp_oscillator,
+            cb_step, cb_draw, cb_construct, cb_parameterChanged,
+            cb_midiMessage, cb_midiRealtime, cb_customUi,
+            cb_serialise, cb_deserialise, cb_midiSysEx
         limit: Max examples to return (default 10)
     """
     limit = max(1, min(limit, 100))

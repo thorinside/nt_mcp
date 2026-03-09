@@ -7,7 +7,7 @@ import logging
 import re
 from pathlib import Path
 
-from nt_mcp.indexing.metadata import extract_api_functions, extract_dsp_techniques, extract_pattern_tags
+from nt_mcp.indexing.metadata import extract_callbacks_implemented, extract_api_calls, extract_dsp_techniques, extract_pattern_tags
 from nt_mcp.storage.models import CodeChunk, PluginEntry
 
 logger = logging.getLogger(__name__)
@@ -95,7 +95,9 @@ def _make_chunk(
         content=content,
         start_line=start_line,
         end_line=end_line,
-        api_functions=extract_api_functions(content),
+        callbacks_implemented=extract_callbacks_implemented(content),
+        api_calls=extract_api_calls(content),
+        content_hash=hashlib.sha256(f"{chunk_type}:{content}".encode()).hexdigest()[:16],
         dsp_techniques=extract_dsp_techniques(content),
         pattern_tags=extract_pattern_tags(content),
     )
@@ -105,9 +107,13 @@ def _make_chunk(
 
 # Key NT lifecycle/callback function names
 _CPP_LIFECYCLE_FUNCS = {
-    "calculateRequirements", "construct", "parameterChanged", "step",
-    "draw", "midiNoteOn", "midiNoteOff", "midiCC", "midiPitchBend",
-    "processAudio", "gate", "trigger", "idle",
+    "calculateStaticRequirements", "initialise",
+    "calculateRequirements", "construct",
+    "parameterChanged", "step", "draw",
+    "midiRealtime", "midiMessage",
+    "hasCustomUi", "customUi", "setupUi",
+    "serialise", "deserialise", "midiSysEx",
+    "parameterUiPrefix", "parameterString",
 }
 
 # Regex fallbacks for macro-heavy code
@@ -162,7 +168,7 @@ def _chunk_cpp_treesitter(
         text = source[node.start_byte:node.end_byte]
 
         if node.type == "function_definition":
-            chunk_type = _classify_cpp_function(text)
+            chunk_type = _classify_cpp_function(text, node=node)
             if len(text.split("\n")) > 5 or chunk_type != "dsp_helper":
                 chunks.append(_make_chunk(plugin, rel_path, chunk_type, text, start_line, end_line))
 
@@ -179,12 +185,36 @@ def _chunk_cpp_treesitter(
     return chunks
 
 
-def _classify_cpp_function(text: str) -> str:
-    """Classify a C++ function into chunk_type."""
-    for func_name in _CPP_LIFECYCLE_FUNCS:
-        if func_name in text:
+def _classify_cpp_function(text: str, node=None) -> str:
+    """Classify a C++ function into chunk_type.
+
+    When a tree-sitter node is provided, extract the actual function name
+    from the AST declarator instead of matching against the full body text.
+    """
+    if node is not None:
+        # Extract function name from the tree-sitter AST declarator
+        func_name = _extract_function_name(node)
+        if func_name and func_name in _CPP_LIFECYCLE_FUNCS:
             return "lifecycle"
+    else:
+        # Regex fallback — func_name already extracted by caller
+        for name in _CPP_LIFECYCLE_FUNCS:
+            if name in text:
+                return "lifecycle"
     return "dsp_helper"
+
+
+def _extract_function_name(node) -> str | None:
+    """Extract the function name from a tree-sitter function_definition node."""
+    declarator = node.child_by_field_name("declarator")
+    while declarator is not None:
+        if declarator.type == "identifier":
+            return declarator.text.decode("utf-8") if isinstance(declarator.text, bytes) else declarator.text
+        if declarator.type == "field_identifier":
+            return declarator.text.decode("utf-8") if isinstance(declarator.text, bytes) else declarator.text
+        # Drill into qualified_identifier, function_declarator, etc.
+        declarator = declarator.child_by_field_name("declarator") or declarator.child_by_field_name("name")
+    return None
 
 
 def _chunk_cpp_regex(
@@ -223,7 +253,7 @@ def _chunk_cpp_regex(
         func_text = source[start:end]
         end_line = start_line + func_text.count("\n")
         if func_text.count("\n") > 5:
-            chunk_type = "lifecycle" if func_name in _CPP_LIFECYCLE_FUNCS else "dsp_helper"
+            chunk_type = "lifecycle" if func_name in _CPP_LIFECYCLE_FUNCS else "dsp_helper"  # regex path: func_name from capture group
             chunks.append(_make_chunk(plugin, rel_path, chunk_type, func_text, start_line, end_line))
 
     return chunks

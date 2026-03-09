@@ -38,7 +38,9 @@ class CodeChunk(BaseModel):
     content: str
     start_line: int
     end_line: int
-    api_functions: list[str] = []
+    callbacks_implemented: list[str] = []  # factory callbacks this chunk implements
+    api_calls: list[str] = []             # NT_* extern functions called
+    content_hash: str = ""                 # SHA256 of chunk_type:content for dedup
     dsp_techniques: list[str] = []
     pattern_tags: list[str] = []
 
@@ -59,7 +61,9 @@ class SearchResult(BaseModel):
     content: str
     start_line: int
     end_line: int
-    api_functions: list[str]
+    callbacks_implemented: list[str]
+    api_calls: list[str]
+    content_hash: str
     dsp_techniques: list[str]
     pattern_tags: list[str]
     similarity_score: float

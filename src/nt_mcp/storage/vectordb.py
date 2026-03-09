@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+import gzip
+import json
+import logging
+from pathlib import Path
+
 import chromadb
 from chromadb.config import Settings as ChromaSettings
 
 from nt_mcp.config import settings
 from nt_mcp.storage.models import CodeChunk, SearchResult
+
+logger = logging.getLogger(__name__)
 
 
 COLLECTION_NAME = "nt_plugins"
@@ -19,10 +26,30 @@ class VectorDB:
             path=self._path,
             settings=ChromaSettings(anonymized_telemetry=False),
         )
-        self._collection = self._client.get_or_create_collection(
+        self.__collection = self._client.get_or_create_collection(
             name=COLLECTION_NAME,
             metadata={"hnsw:space": "cosine"},
         )
+
+    @property
+    def _collection(self):
+        """Access the ChromaDB collection, auto-refreshing if stale.
+
+        After a rebuild (which deletes + recreates the collection), the old
+        reference holds a stale UUID. Detect this and re-fetch transparently.
+        """
+        try:
+            self.__collection.count()
+        except Exception:
+            self.__collection = self._client.get_or_create_collection(
+                name=COLLECTION_NAME,
+                metadata={"hnsw:space": "cosine"},
+            )
+        return self.__collection
+
+    @_collection.setter
+    def _collection(self, value):
+        self.__collection = value
 
     def upsert(self, chunks: list[CodeChunk], embeddings: list[list[float]]) -> int:
         """Upsert chunks with their embeddings. Returns count upserted."""
@@ -80,7 +107,9 @@ class VectorDB:
                 content=content,
                 start_line=start_line,
                 end_line=end_line,
-                api_functions=_split(meta.get("api_functions", "")),
+                callbacks_implemented=_split(meta.get("callbacks_implemented", "")),
+                api_calls=_split(meta.get("api_calls", "")),
+                content_hash=meta.get("content_hash", ""),
                 dsp_techniques=_split(meta.get("dsp_techniques", "")),
                 pattern_tags=_split(meta.get("pattern_tags", "")),
                 similarity_score=round(similarity, 4),
@@ -116,7 +145,9 @@ class VectorDB:
             content=content,
             start_line=start_line,
             end_line=end_line,
-            api_functions=_split(meta.get("api_functions", "")),
+            callbacks_implemented=_split(meta.get("callbacks_implemented", "")),
+            api_calls=_split(meta.get("api_calls", "")),
+            content_hash=meta.get("content_hash", ""),
             dsp_techniques=_split(meta.get("dsp_techniques", "")),
             pattern_tags=_split(meta.get("pattern_tags", "")),
             similarity_score=1.0,
@@ -155,11 +186,21 @@ class VectorDB:
             content=content,
             start_line=start_line,
             end_line=end_line,
-            api_functions=_split(meta.get("api_functions", "")),
+            callbacks_implemented=_split(meta.get("callbacks_implemented", "")),
+            api_calls=_split(meta.get("api_calls", "")),
+            content_hash=meta.get("content_hash", ""),
             dsp_techniques=_split(meta.get("dsp_techniques", "")),
             pattern_tags=_split(meta.get("pattern_tags", "")),
             similarity_score=1.0,
             github_link=SearchResult.make_github_link(repo_url, file_path, start_line, end_line),
+        )
+
+    def clear(self) -> None:
+        """Delete all chunks from the collection."""
+        self._client.delete_collection(COLLECTION_NAME)
+        self._collection = self._client.get_or_create_collection(
+            name=COLLECTION_NAME,
+            metadata={"hnsw:space": "cosine"},
         )
 
     def delete_by_plugin(self, plugin_id: str) -> None:
@@ -196,6 +237,94 @@ class VectorDB:
         }
 
 
+    def export_index(self, output_path: Path, batch_size: int = 5000) -> int:
+        """Export entire index (ids, embeddings, metadatas, documents) to a gzipped JSON file.
+
+        Returns the number of chunks exported.
+        """
+        count = self._collection.count()
+        if count == 0:
+            raise ValueError("Index is empty, nothing to export")
+
+        all_ids: list[str] = []
+        all_embeddings: list[list[float]] = []
+        all_metadatas: list[dict] = []
+        all_documents: list[str] = []
+
+        # Fetch in batches (ChromaDB get() can handle large limits but be safe)
+        offset = 0
+        while offset < count:
+            results = self._collection.get(
+                limit=batch_size,
+                offset=offset,
+                include=["embeddings", "metadatas", "documents"],
+            )
+            batch_ids = results["ids"]
+            if not batch_ids:
+                break
+            all_ids.extend(batch_ids)
+            for emb in results["embeddings"]:
+                # numpy array → list
+                all_embeddings.append(emb.tolist() if hasattr(emb, 'tolist') else list(emb))
+            all_metadatas.extend(results["metadatas"])
+            all_documents.extend(results["documents"])
+            offset += len(batch_ids)
+            logger.info("Exported %d / %d chunks", len(all_ids), count)
+
+        bundle = {
+            "version": 1,
+            "count": len(all_ids),
+            "ids": all_ids,
+            "embeddings": all_embeddings,
+            "metadatas": all_metadatas,
+            "documents": all_documents,
+        }
+
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        with gzip.open(output_path, "wt", encoding="utf-8") as f:
+            json.dump(bundle, f)
+
+        logger.info("Exported %d chunks to %s", len(all_ids), output_path)
+        return len(all_ids)
+
+    def import_index(self, input_path: Path, batch_size: int = 500) -> int:
+        """Import index from a gzipped JSON bundle. Clears existing data first.
+
+        Returns the number of chunks imported.
+        """
+        with gzip.open(input_path, "rt", encoding="utf-8") as f:
+            bundle = json.load(f)
+
+        version = bundle.get("version", 0)
+        if version != 1:
+            raise ValueError(f"Unsupported bundle version: {version}")
+
+        ids = bundle["ids"]
+        embeddings = bundle["embeddings"]
+        metadatas = bundle["metadatas"]
+        documents = bundle["documents"]
+        total = len(ids)
+
+        if total == 0:
+            raise ValueError("Bundle is empty, nothing to import")
+
+        # Clear and re-import
+        self.clear()
+
+        for i in range(0, total, batch_size):
+            end = min(i + batch_size, total)
+            self._collection.upsert(
+                ids=ids[i:end],
+                embeddings=embeddings[i:end],
+                documents=documents[i:end],
+                metadatas=metadatas[i:end],
+            )
+            logger.info("Imported %d / %d chunks", end, total)
+
+        logger.info("Imported %d chunks from %s", total, input_path)
+        return total
+
+
 def _chunk_to_metadata(chunk: CodeChunk) -> dict:
     """Convert chunk to flat metadata dict for ChromaDB.
 
@@ -214,10 +343,20 @@ def _chunk_to_metadata(chunk: CodeChunk) -> dict:
         "chunk_type": chunk.chunk_type or "",
         "start_line": chunk.start_line,
         "end_line": chunk.end_line,
-        "api_functions": "|".join(chunk.api_functions) if chunk.api_functions else "",
+        "callbacks_implemented": "|".join(chunk.callbacks_implemented) if chunk.callbacks_implemented else "",
+        "api_calls": "|".join(chunk.api_calls) if chunk.api_calls else "",
+        "content_hash": chunk.content_hash or "",
         "dsp_techniques": "|".join(chunk.dsp_techniques) if chunk.dsp_techniques else "",
         "pattern_tags": "|".join(chunk.pattern_tags) if chunk.pattern_tags else "",
     }
+    # Boolean fields for callback filtering
+    for cb in (chunk.callbacks_implemented or []):
+        if cb:
+            meta[f"has_cb_{cb}"] = True
+    # Boolean fields for API call filtering
+    for fn in (chunk.api_calls or []):
+        if fn:
+            meta[f"has_api_{fn}"] = True
     # Store each pattern tag as a boolean field for filtering
     for tag in (chunk.pattern_tags or []):
         if tag:
