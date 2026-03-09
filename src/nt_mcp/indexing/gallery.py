@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import logging
+
 import httpx
 
 from nt_mcp.config import settings
 from nt_mcp.storage.models import PluginEntry
+
+logger = logging.getLogger(__name__)
 
 
 async def fetch_gallery(url: str | None = None) -> list[PluginEntry]:
@@ -20,6 +24,7 @@ async def fetch_gallery(url: str | None = None) -> list[PluginEntry]:
         raise ValueError(f"Expected gallery.json to be a JSON array, got {type(data).__name__}")
 
     plugins: list[PluginEntry] = []
+    seen_ids: set[str] = set()
     for item in data:
         if not isinstance(item, dict):
             continue
@@ -31,6 +36,10 @@ async def fetch_gallery(url: str | None = None) -> list[PluginEntry]:
         plugin_id = item.get("id", "") or ""
         if not plugin_id:
             continue
+        if plugin_id in seen_ids:
+            logger.debug("Skipping duplicate plugin id: %s", plugin_id)
+            continue
+        seen_ids.add(plugin_id)
 
         language = _detect_language(item)
 

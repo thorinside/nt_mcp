@@ -197,34 +197,40 @@ class VectorDB:
 
 
 def _chunk_to_metadata(chunk: CodeChunk) -> dict:
-    """Convert chunk to flat metadata dict for ChromaDB (no nested objects or lists)."""
+    """Convert chunk to flat metadata dict for ChromaDB.
+
+    ChromaDB metadata values must be str, int, float, or bool.
+    Never None, never lists, never nested dicts.
+    """
     meta = {
-        "plugin_id": chunk.plugin_id,
-        "plugin_name": chunk.plugin_name,
-        "author": chunk.author,
-        "guid": chunk.guid,
-        "category": chunk.category,
-        "language": chunk.language,
-        "repo_url": chunk.repo_url,
-        "file_path": chunk.file_path,
-        "chunk_type": chunk.chunk_type,
+        "plugin_id": chunk.plugin_id or "",
+        "plugin_name": chunk.plugin_name or "",
+        "author": chunk.author or "",
+        "guid": chunk.guid or "",
+        "category": chunk.category or "",
+        "language": chunk.language or "",
+        "repo_url": chunk.repo_url or "",
+        "file_path": chunk.file_path or "",
+        "chunk_type": chunk.chunk_type or "",
         "start_line": chunk.start_line,
         "end_line": chunk.end_line,
-        "api_functions": "|".join(chunk.api_functions),
-        "dsp_techniques": "|".join(chunk.dsp_techniques),
-        "pattern_tags": "|".join(chunk.pattern_tags),
+        "api_functions": "|".join(chunk.api_functions) if chunk.api_functions else "",
+        "dsp_techniques": "|".join(chunk.dsp_techniques) if chunk.dsp_techniques else "",
+        "pattern_tags": "|".join(chunk.pattern_tags) if chunk.pattern_tags else "",
     }
     # Store each pattern tag as a boolean field for filtering
-    for tag in chunk.pattern_tags:
-        meta[f"has_{tag}"] = True
+    for tag in (chunk.pattern_tags or []):
+        if tag:
+            meta[f"has_{tag}"] = True
     # Store each DSP technique as boolean for filtering
-    for tech in chunk.dsp_techniques:
-        meta[f"has_dsp_{tech}"] = True
+    for tech in (chunk.dsp_techniques or []):
+        if tech:
+            meta[f"has_dsp_{tech}"] = True
     return meta
 
 
-def _split(val: str) -> list[str]:
+def _split(val: str | None) -> list[str]:
     """Split pipe-delimited string back to list."""
-    if not val:
+    if not val or not isinstance(val, str):
         return []
     return [v for v in val.split("|") if v]

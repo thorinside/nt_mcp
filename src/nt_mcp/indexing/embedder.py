@@ -57,7 +57,9 @@ def _embed_with_retry(
                 input=texts,
                 dimensions=settings.embedding_dimensions,
             )
-            return [item.embedding for item in response.data]
+            # OpenAI may return embeddings out of order; sort by index
+            sorted_data = sorted(response.data, key=lambda x: x.index)
+            return [item.embedding for item in sorted_data]
         except openai.RateLimitError:
             wait = 2 ** attempt
             logger.warning("Rate limited, waiting %ds (attempt %d)", wait, attempt + 1)

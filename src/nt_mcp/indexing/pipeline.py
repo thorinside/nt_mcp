@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import shutil
+import threading
 from pathlib import Path
 
 from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TaskProgressColumn
@@ -18,6 +20,27 @@ from nt_mcp.storage.vectordb import VectorDB
 
 logger = logging.getLogger(__name__)
 
+_rebuild_lock: asyncio.Lock | None = None
+_rebuild_lock_loop: asyncio.AbstractEventLoop | None = None
+_rebuild_lock_guard = threading.Lock()
+
+
+def _get_rebuild_lock() -> asyncio.Lock:
+    """Return an asyncio.Lock scoped to the running event loop (created lazily).
+
+    If the event loop has changed (e.g. a new ``asyncio.run()`` call),
+    the old lock is discarded and a fresh one is created so that stale
+    lock state from a previous event loop cannot block the new one.
+    Thread-safe via ``_rebuild_lock_guard``.
+    """
+    global _rebuild_lock, _rebuild_lock_loop
+    loop = asyncio.get_running_loop()
+    with _rebuild_lock_guard:
+        if _rebuild_lock is None or _rebuild_lock_loop is not loop:
+            _rebuild_lock = asyncio.Lock()
+            _rebuild_lock_loop = loop
+        return _rebuild_lock
+
 
 async def rebuild_index(
     db: VectorDB | None = None,
@@ -28,6 +51,19 @@ async def rebuild_index(
 
     Returns stats dict.
     """
+    lock = _get_rebuild_lock()
+    if lock.locked():
+        raise RuntimeError("A rebuild is already in progress")
+
+    async with lock:
+        return await _rebuild_index_inner(db, gallery_url, cleanup)
+
+
+async def _rebuild_index_inner(
+    db: VectorDB | None = None,
+    gallery_url: str | None = None,
+    cleanup: bool = True,
+) -> dict:
     db = db or VectorDB()
 
     with Progress(
