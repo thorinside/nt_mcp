@@ -17,6 +17,7 @@ mcp = FastMCP(
         "get_implementation to retrieve full code with context, "
         "and list_patterns to browse common coding patterns."
     ),
+    stateless_http=True,
 )
 
 _db: VectorDB | None = None
