@@ -13,7 +13,9 @@ from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TaskPr
 from nt_mcp.config import settings
 from nt_mcp.indexing.chunker import chunk_plugin
 from nt_mcp.indexing.cloner import clone_repos
+from nt_mcp.indexing.embedder import get_embeddings
 from nt_mcp.indexing.gallery import fetch_gallery
+from nt_mcp.indexing.lmstudio import ensure_embedding_model, is_lmstudio
 from nt_mcp.storage.models import CodeChunk, PluginEntry
 from nt_mcp.storage.vectordb import VectorDB
 
@@ -65,6 +67,10 @@ async def _rebuild_index_inner(
 ) -> dict:
     db = db or VectorDB()
 
+    # Ensure embedding model is available (downloads if needed for LM Studio)
+    if is_lmstudio():
+        ensure_embedding_model()
+
     with Progress(
         SpinnerColumn(),
         TextColumn("[progress.description]{task.description}"),
@@ -112,19 +118,26 @@ async def _rebuild_index_inner(
         if deduped:
             progress.update(task, description=f"Chunked: {len(all_chunks)} after dedup (-{deduped})")
 
-        # 4. Embed + store (ChromaDB handles embedding with its built-in model)
+        # 4. Embed
         total_stored = 0
         if all_chunks:
-            task = progress.add_task("Embedding & storing...", total=len(all_chunks))
+            task = progress.add_task("Embedding chunks...", total=len(all_chunks))
+            texts = [c.content for c in all_chunks]
+            embeddings = get_embeddings(texts)
+            progress.update(task, completed=len(all_chunks), description=f"Embedded: {len(embeddings)}")
+
+            # 5. Store in batches
+            task = progress.add_task("Storing in ChromaDB...", total=len(all_chunks))
             batch_size = 500
             for i in range(0, len(all_chunks), batch_size):
                 batch_chunks = all_chunks[i : i + batch_size]
-                stored = db.upsert(batch_chunks)
+                batch_embeds = embeddings[i : i + batch_size]
+                stored = db.upsert(batch_chunks, batch_embeds)
                 total_stored += stored
                 progress.update(task, completed=min(i + batch_size, len(all_chunks)))
             progress.update(task, description=f"Stored: {total_stored} chunks")
         else:
-            logger.warning("No chunks produced — nothing to store")
+            logger.warning("No chunks produced — nothing to embed or store")
 
     # 6. Cleanup cloned repos
     if cleanup:

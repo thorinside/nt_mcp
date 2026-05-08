@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from nt_mcp.indexing.embedder import embed_query
 from nt_mcp.storage.models import SearchResult
 from nt_mcp.storage.vectordb import VectorDB
 
@@ -32,11 +33,13 @@ def search_plugins(
     include_full_file: bool = False,
 ) -> list[SearchResult]:
     """Semantic search over indexed plugin code."""
+    embedding = embed_query(query)
+
     # Build ChromaDB where filter
     where = _build_where_filter(category, language, api_functions, dsp_techniques, include_full_file)
 
     # Over-fetch 4x for dedup + boost headroom
-    raw_results = db.query(query, top_k=top_k * 4, where=where)
+    raw_results = db.query(embedding, top_k=top_k * 4, where=where)
 
     # Dedup by content_hash (keep highest raw similarity)
     deduped = _dedup_results(raw_results)
