@@ -6,10 +6,43 @@ import logging
 import time
 
 import openai
+import tiktoken
 
 from nt_mcp.config import settings
 
 logger = logging.getLogger(__name__)
+
+_MAX_TOKENS_PER_INPUT = 8000
+_ENCODING = None
+
+
+def _get_encoding():
+    """Lazily initialize the tokenizer."""
+    global _ENCODING
+    if _ENCODING is None:
+        _ENCODING = tiktoken.get_encoding("cl100k_base")
+    return _ENCODING
+
+
+def _count_tokens(text: str) -> int:
+    """Count tokens in a text using the cl100k_base encoding."""
+    encoding = _get_encoding()
+    return len(encoding.encode(text))
+
+
+def _truncate_to_token_limit(text: str, max_tokens: int = _MAX_TOKENS_PER_INPUT) -> str:
+    """Truncate text to fit within token limit."""
+    if not text.strip():
+        return " "
+
+    tokens = _count_tokens(text)
+    if tokens <= max_tokens:
+        return text
+
+    encoding = _get_encoding()
+    token_list = encoding.encode(text)
+    truncated_tokens = token_list[:max_tokens]
+    return encoding.decode(truncated_tokens)
 
 
 def _make_client() -> openai.OpenAI:
@@ -30,21 +63,46 @@ def _make_client() -> openai.OpenAI:
 
 
 def get_embeddings(texts: list[str]) -> list[list[float]]:
-    """Embed a list of texts. Handles batching and retries."""
+    """Embed a list of texts. Handles batching and retries, respecting token limits."""
     if not texts:
         return []
     client = _make_client()
     all_embeddings: list[list[float]] = []
-    batch_size = settings.embedding_batch_size
 
-    for i in range(0, len(texts), batch_size):
-        batch = texts[i : i + batch_size]
-        # Truncate very long texts; replace empty strings (APIs reject them)
-        batch = [t[:30000] if t.strip() else " " for t in batch]
-        embeddings = _embed_with_retry(client, batch)
+    # Truncate each text to individual token limit
+    truncated_texts = [_truncate_to_token_limit(t) for t in texts]
+
+    # Group into smart batches that respect 250k token limit per batch (conservative margin)
+    batch_max_tokens = 250000
+    current_batch: list[str] = []
+    current_batch_tokens = 0
+    embedding_index = 0
+
+    for text in truncated_texts:
+        text_tokens = _count_tokens(text)
+        # If batch is non-empty and adding this text would exceed limit, flush current batch
+        if current_batch and current_batch_tokens + text_tokens > batch_max_tokens:
+            embeddings = _embed_with_retry(client, current_batch)
+            all_embeddings.extend(embeddings)
+            embedding_index += len(current_batch)
+            logger.info("Embedded %d / %d texts", embedding_index, len(texts))
+            current_batch = []
+            current_batch_tokens = 0
+
+        # If single text is too large, truncate more aggressively
+        if text_tokens > batch_max_tokens:
+            text = _truncate_to_token_limit(text, max_tokens=batch_max_tokens - 100)
+            text_tokens = _count_tokens(text)
+
+        current_batch.append(text)
+        current_batch_tokens += text_tokens
+
+    # Flush remaining batch
+    if current_batch:
+        embeddings = _embed_with_retry(client, current_batch)
         all_embeddings.extend(embeddings)
-        if i + batch_size < len(texts):
-            logger.info("Embedded %d / %d texts", i + batch_size, len(texts))
+        embedding_index += len(current_batch)
+        logger.info("Embedded %d / %d texts", embedding_index, len(texts))
 
     return all_embeddings
 
@@ -52,7 +110,8 @@ def get_embeddings(texts: list[str]) -> list[list[float]]:
 def embed_query(text: str) -> list[float]:
     """Embed a single query string."""
     client = _make_client()
-    result = _embed_with_retry(client, [text[:30000]])
+    truncated = _truncate_to_token_limit(text)
+    result = _embed_with_retry(client, [truncated])
     return result[0]
 
 
