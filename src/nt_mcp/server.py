@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
 
 from nt_mcp.storage.vectordb import VectorDB
 from nt_mcp.tools.search import search_plugins as _search_plugins
@@ -18,6 +19,7 @@ mcp = FastMCP(
         "and list_patterns to browse common coding patterns."
     ),
     stateless_http=True,
+    transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
 )
 
 _db: VectorDB | None = None
