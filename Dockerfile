@@ -15,4 +15,4 @@ ENV CHROMADB_PATH=/data/chromadb
 
 EXPOSE 8080
 
-CMD ["nt-mcp", "serve", "--transport", "streamable-http", "--allowed-host", "*"]
+CMD ["nt-mcp", "serve", "--transport", "streamable-http"]
