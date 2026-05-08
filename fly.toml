@@ -8,6 +8,9 @@ primary_region = "sjc"
   auto_start_machines = true
   min_machines_running = 0
 
+[env]
+  ALLOWED_HOSTS = "nt-mcp.fly.dev,nt-mcp.nosuch.dev"
+
 [mounts]
   source = "chromadb_data"
   destination = "/data"

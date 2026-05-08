@@ -19,16 +19,6 @@ mcp = FastMCP(
     ),
 )
 
-_db: VectorDB | None = None
-
-
-def _get_db() -> VectorDB:
-    global _db
-    if _db is None:
-        _db = VectorDB()
-    return _db
-
-
 @mcp.tool()
 def search_plugins(
     query: str,
@@ -58,8 +48,9 @@ def search_plugins(
     if not query or not query.strip():
         return [{"error": "query must be a non-empty string"}]
     top_k = max(1, min(top_k, 50))
+    db = VectorDB()
     results = _search_plugins(
-        _get_db(), query, top_k, category, language, api_functions, dsp_techniques, include_full_file,
+        db, query, top_k, category, language, api_functions, dsp_techniques, include_full_file,
     )
     return [r.model_dump() for r in results]
 
@@ -76,7 +67,8 @@ def get_implementation(
         context_lines: Number of lines of surrounding context (default 10, 0 for none)
     """
     context_lines = max(0, min(context_lines, 500))
-    result = _get_implementation(_get_db(), chunk_id, context_lines)
+    db = VectorDB()
+    result = _get_implementation(db, chunk_id, context_lines)
     if result is None:
         return {"error": f"Chunk not found: {chunk_id}"}
     return result
@@ -102,4 +94,5 @@ def list_patterns(
         limit: Max examples to return (default 10)
     """
     limit = max(1, min(limit, 100))
-    return _list_patterns(_get_db(), pattern_type, limit)
+    db = VectorDB()
+    return _list_patterns(db, pattern_type, limit)

@@ -78,11 +78,7 @@ def populated_db(test_db: VectorDB) -> VectorDB:
             pattern_tags=["midi_handling"],
         ),
     ]
-    # Use dummy embeddings (1536-dim zero vectors with slight variation)
-    embeddings = [
-        [0.1 * (i + 1)] + [0.0] * 1535 for i in range(len(chunks))
-    ]
-    test_db.upsert(chunks, embeddings)
+    test_db.upsert(chunks)
     return test_db
 
 

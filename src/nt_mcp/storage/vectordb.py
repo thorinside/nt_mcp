@@ -51,13 +51,12 @@ class VectorDB:
     def _collection(self, value):
         self.__collection = value
 
-    def upsert(self, chunks: list[CodeChunk], embeddings: list[list[float]]) -> int:
-        """Upsert chunks with their embeddings. Returns count upserted."""
+    def upsert(self, chunks: list[CodeChunk]) -> int:
+        """Upsert chunks, using ChromaDB's built-in embedding function. Returns count upserted."""
         if not chunks:
             return 0
         self._collection.upsert(
             ids=[c.chunk_id for c in chunks],
-            embeddings=embeddings,
             documents=[c.content for c in chunks],
             metadatas=[_chunk_to_metadata(c) for c in chunks],
         )
@@ -65,15 +64,15 @@ class VectorDB:
 
     def query(
         self,
-        embedding: list[float],
+        query_text: str,
         top_k: int = 5,
         where: dict | None = None,
     ) -> list[SearchResult]:
-        """Semantic search. Returns ranked results."""
+        """Semantic search using ChromaDB's built-in embeddings. Returns ranked results."""
         if top_k < 1:
             return []
         kwargs: dict = {
-            "query_embeddings": [embedding],
+            "query_texts": [query_text],
             "n_results": top_k,
             "include": ["documents", "metadatas", "distances"],
         }

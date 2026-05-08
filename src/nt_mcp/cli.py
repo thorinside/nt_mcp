@@ -35,8 +35,11 @@ def cli(verbose: bool) -> None:
 @click.option("--host", default=None, help="Host to bind to")
 @click.option("--port", default=None, type=int, help="Port to bind to")
 @click.option("--transport", default="streamable-http", type=click.Choice(["streamable-http", "sse", "stdio"]))
-def serve(host: str | None, port: int | None, transport: str) -> None:
+@click.option("--allowed-host", multiple=True, help="Allowed Host header values (for reverse proxy / fly.io)")
+def serve(host: str | None, port: int | None, transport: str, allowed_host: tuple[str, ...]) -> None:
     """Start the MCP server."""
+    from mcp.server.transport_security import TransportSecuritySettings
+
     from nt_mcp.config import settings
     from nt_mcp.server import mcp
 
@@ -45,6 +48,18 @@ def serve(host: str | None, port: int | None, transport: str) -> None:
 
     mcp.settings.host = h
     mcp.settings.port = p
+
+    # Merge CLI --allowed-host flags with ALLOWED_HOSTS env var
+    hosts = list(allowed_host)
+    if settings.allowed_hosts:
+        hosts.extend(h.strip() for h in settings.allowed_hosts.split(",") if h.strip())
+
+    if hosts:
+        mcp.settings.transport_security = TransportSecuritySettings(
+            enable_dns_rebinding_protection=True,
+            allowed_hosts=hosts,
+        )
+
     mcp.run(transport=transport)
 
 
