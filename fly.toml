@@ -8,6 +8,11 @@ primary_region = "sjc"
   auto_start_machines = true
   min_machines_running = 0
 
+[env]
+  OPENAI_BASE_URL = "http://dev.local:1234/v1"
+  EMBEDDING_MODEL = "text-embedding-nomic-embed-text-v1.5"
+  EMBEDDING_DIMENSIONS = "0"
+
 [mounts]
   source = "chromadb_data"
   destination = "/data"
