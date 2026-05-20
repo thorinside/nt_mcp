@@ -65,19 +65,23 @@ through those transitions.
 
 | File                                      | Change                                                          |
 |-------------------------------------------|-----------------------------------------------------------------|
-| `src/nt_mcp/storage/vectordb.py`          | Add `collection_dimension()`; expose `DimensionMismatchError`.  |
-| `src/nt_mcp/cli.py` (`serve` command)     | After `VectorDB()` construction, assert dim; exit non-zero.     |
-| `src/nt_mcp/server.py`                    | Hoist `_get_db()` call from per-request to module startup so    |
-|                                           | the dim check runs before MCP accepts requests.                 |
+| `src/nt_mcp/storage/vectordb.py`          | Add `collection_dimension()`. Validate bundle dim in `import_index`. |
+| `src/nt_mcp/cli.py` (`serve` command)     | After `VectorDB()` construction, assert dim; raise `RuntimeError` if mismatch. |
 | `.env.example`                            | One-line note: changing `EMBEDDING_DIMENSIONS` requires re-import. |
-| `tests/test_vectordb.py` (new)            | Two focused tests for the mismatch detection.                   |
+| `tests/test_vectordb.py` (new)            | Three focused tests: dim probe (empty + populated), bundle-dim validation. |
 
 `VectorDB.__init__` itself is **unchanged** — no constructor flag, no
-exception from the constructor. The check is performed by `serve` only,
-which keeps every other CLI path (`import-index`, `rebuild-index`,
-`index-status`, `export-index`, `deploy-index`) functional in the
-mismatch state. This is the simplification recommended in the gap
-analysis: a single guard at the one place that needs it.
+exception from the constructor. The startup guard is performed by `serve`
+only; `import_index` gets its own bundle-dim validation (see Design §3).
+Every other CLI path (`rebuild-index`, `index-status`, `export-index`,
+`deploy-index`) stays functional in the mismatch state.
+
+`server.py` is **also unchanged**. We deliberately do not hoist
+`_get_db()` into `server.py` module load: `mcp.settings.host/port` are
+mutated in `serve()` *after* import, and triggering DB construction at
+import time would race against test imports and `--help`. Keeping the
+guard in `serve()` (post-`mcp` import, pre-`mcp.run`) is the narrowest
+correct location.
 
 ## Design
 
@@ -123,30 +127,40 @@ during this spec) so it's a known-reliable fallback.
 
 ### 2. Detect mismatch in `serve` startup
 
-In `cli.py serve()`:
+In `cli.py serve()`, after binding host/port and before `mcp.run`:
 
 ```python
 from nt_mcp.config import settings
 from nt_mcp.server import mcp, _get_db
-from nt_mcp.storage.vectordb import DimensionMismatchError
 
 def serve(...):
-    if settings.embedding_dimensions > 0:
-        db = _get_db()  # constructs the singleton
-        actual = db.collection_dimension()
-        if actual is not None and actual != settings.embedding_dimensions:
-            raise DimensionMismatchError(
-                f"Collection 'nt_plugins' has dimension {actual}, but "
-                f"EMBEDDING_DIMENSIONS={settings.embedding_dimensions}. "
-                "Recover with: nt-mcp import-index <bundle>"
-            )
-    ...
-    mcp.run(...)
+    mcp.settings.host = h
+    mcp.settings.port = p
+
+    db = _get_db()  # constructs (and warms) the server.py singleton
+    actual = db.collection_dimension()
+    if actual is not None and actual != settings.embedding_dimensions:
+        raise RuntimeError(
+            f"Collection 'nt_plugins' has dimension {actual}, but "
+            f"EMBEDDING_DIMENSIONS={settings.embedding_dimensions}. "
+            "Recover with: nt-mcp import-index <bundle>"
+        )
+
+    mcp.run(transport=transport)
 ```
 
-`DimensionMismatchError` is a new subclass of `RuntimeError` defined in
-`vectordb.py`. Click renders uncaught exceptions with a non-zero exit
-status and the full message, which is what we want.
+Plain `RuntimeError`, not a new exception class. Click renders uncaught
+exceptions with a non-zero exit status and the full message, which is
+what we want; a dedicated subclass adds API surface for no current
+caller. If a future caller needs to catch this specifically, lift it
+then.
+
+No env-var escape hatch. Setting `EMBEDDING_DIMENSIONS=0` would just
+trigger the check anyway (collection dim != 0). An operator who wants
+to bypass the guard can either (a) run a different command —
+`import-index` is unguarded — or (b) export `EMBEDDING_DIMENSIONS` to
+match the on-disk dim and re-deploy. Both are explicit; neither
+silently disables safety.
 
 Env-var mapping: pydantic-settings (see `config.py`, `Settings.model_config`
 with `env_prefix=""`) maps `EMBEDDING_DIMENSIONS` (env / `.env`) →
@@ -155,35 +169,53 @@ with `env_prefix=""`) maps `EMBEDDING_DIMENSIONS` (env / `.env`) →
 error message uses the env-var spelling because that is the lever an
 operator turns.
 
-Why hoist the check to the CLI rather than `_get_db()`:
+Why call `_get_db()` in `serve()` rather than at `server.py` import:
 
 - `_get_db()` is a lazy module-level singleton in `server.py`. The first
   call happens on the first MCP request — too late; the user sees a
   500 instead of a startup failure.
-- Calling `_get_db()` once during `serve()` warms the singleton and
-  performs the check before `mcp.run` starts accepting requests.
-- Other CLI commands never call `_get_db()`, so they're untouched.
+- Calling `_get_db()` once from `serve()` (after `mcp.settings.host/port`
+  are bound, before `mcp.run`) warms the singleton and performs the
+  check before MCP accepts requests.
+- Other CLI commands never trigger this code path, so they're untouched.
 
-The `embedding_dimensions > 0` gate is an operator escape hatch: setting
-`EMBEDDING_DIMENSIONS=0` disables the startup check (e.g. for a one-off
-recovery boot where the operator has accepted the dim risk). It is **not**
-a supported steady-state config. The audit pathway for production is to
-keep the env var at 1536 and rely on the check.
+### 3. Validate bundle dimension on `import_index`
 
-### 3. What happens in the mismatch state
+`import_index` is the *other* code path that creates dimension state on
+disk. If an operator hands it a stale bundle (e.g. an old 384-dim
+`index-bundle.json.gz` still on the workstation), the bug is silently
+re-introduced. Add a pre-flight check inside `VectorDB.import_index`:
+
+```python
+# After loading bundle and before clear()
+if embeddings and len(embeddings[0]) != settings.embedding_dimensions:
+    raise ValueError(
+        f"Bundle dimension {len(embeddings[0])} does not match "
+        f"EMBEDDING_DIMENSIONS={settings.embedding_dimensions}. "
+        "Rebuild the bundle with the current embedder, or set "
+        "EMBEDDING_DIMENSIONS to match the bundle."
+    )
+```
+
+`cli.py import-index` already catches `ValueError` and exits non-zero
+with the message (`cli.py:170-172`), so no CLI change is needed. This
+plugs the closest path back to the bug.
+
+### 4. What happens in the mismatch state
 
 - `nt-mcp serve` exits non-zero with the remediation message.
 - `nt-mcp import-index <bundle>` works — `VectorDB.__init__` doesn't
-  raise; `clear()` drops the old collection; upserts populate the new
-  one with the bundle's dimension. The dimension check is not re-run
-  inside `import_index`; the next `serve` start will validate.
+  raise; the new bundle-dim check (§3) lets matching bundles through;
+  `clear()` drops the old collection; upserts populate the new one with
+  the bundle's dimension. Mismatched bundles are rejected before
+  `clear()`, leaving the collection untouched.
 - `nt-mcp index-status`, `export-index` work — they only read metadata
   or already-stored embeddings. ChromaDB's dimension lock applies to
   *query* vectors (and new upserts of different dim), not to `get()`.
 - `nt-mcp rebuild-index` works — it calls `db.clear()` early in the
   pipeline.
 
-### 4. Production remediation
+### 5. Production remediation
 
 Operational, not committed:
 
@@ -202,13 +234,17 @@ loses data, but the bundle is reproducible. Do not do this while
 `nt-mcp serve` is running (the open file handles will produce undefined
 behavior); stop the machine first via `fly scale count 0 -a nt-mcp`.
 
-### 5. Verification
+### 6. Verification
 
 - After implementation, run the new tests: `pytest tests/test_vectordb.py`.
 - Locally with the current 1536-dim DB: `nt-mcp serve` starts cleanly.
 - Construct a deliberate 384-dim collection in a temp dir, point
   `CHROMADB_PATH` at it, run `nt-mcp serve` — expect exit code != 0 and
   the remediation message on stderr.
+- Construct a deliberate 384-dim bundle (or hand-craft a small one),
+  run `nt-mcp import-index <bundle>` against a 1536-configured env —
+  expect `ValueError` and exit code != 0, with the existing collection
+  untouched (verify via `nt-mcp index-status`).
 - Production: after `nt-mcp deploy-index --app nt-mcp`, call
   `search_plugins({"query": "biquad filter", "top_k": 3})` via the
   deployed MCP endpoint. Expect non-empty results, no dimension error.
@@ -231,13 +267,17 @@ reads continue regardless.)
 
 ## Tests
 
-New file `tests/test_vectordb.py`. Two focused tests; we are not
+New file `tests/test_vectordb.py`. Three focused tests; we are not
 re-testing ChromaDB itself.
 
 1. `test_collection_dimension_empty_returns_none` — fresh `VectorDB`
    at a temp path; `collection_dimension()` is `None`.
 2. `test_collection_dimension_matches_upsert` — upsert one chunk with a
    1536-dim embedding; `collection_dimension()` is `1536`.
+3. `test_import_index_rejects_wrong_dim_bundle` — build a tiny gzipped
+   bundle whose embeddings are 384-dim while `settings.embedding_dimensions
+   == 1536`; assert `import_index` raises `ValueError` and that the
+   existing collection is unchanged (still empty / still original dim).
 
 The `serve` startup check is exercised manually (see "Verification");
 adding a CLI integration test would require booting `mcp.run`, which is
@@ -285,15 +325,13 @@ edges:
   Intentional: the only state in which the auto-refresh runs is right
   after `clear()`, where the new collection is empty and the check
   would short-circuit anyway.
-- **Stale bundle on operator workstation.** `deploy-index` blindly
-  uploads whatever bundle is on disk. If `index-bundle.json.gz` was
-  produced under a previous embedding model (e.g. an old 384-dim
-  bundle still in a working tree), `deploy-index` would re-introduce
-  the bug. Mitigation: the deployment workflow is "rebuild → export →
-  deploy" via `publish-index` (`cli.py:240`), which always rebuilds
-  first using the current embedder. Operators using `deploy-index`
-  directly are expected to verify the bundle. Not enforced in code
-  because it would couple the deploy path to live embedder config.
+- **Stale bundle on operator workstation, pre-upload.** `deploy-index`
+  uploads whatever bundle is on disk. The new `import_index` bundle-dim
+  check (§3) catches this on the remote side — the import aborts with
+  `ValueError` and the existing collection is preserved. The upload
+  itself still happens (wasted bandwidth) but the bug is not
+  re-introduced. Adding a client-side dim check before upload would
+  require decompressing the bundle locally; deferred.
 - **Unset env var.** If `EMBEDDING_DIMENSIONS` is unset entirely,
   `settings.embedding_dimensions` falls back to the `1536` default
   (`config.py:17`). That matches the current model, so the check
@@ -307,26 +345,31 @@ edges:
    the `nt-mcp import-index` remediation command.
 2. With a 1536-dim collection (current local state), `nt-mcp serve`
    starts cleanly and `search_plugins` returns results.
-3. `nt-mcp import-index <bundle>` succeeds against a 384-dim collection
-   without raising at construction.
-4. After `nt-mcp deploy-index --app nt-mcp` against the current bundle,
+3. `nt-mcp import-index <matching-bundle>` succeeds against a 384-dim
+   collection without raising at construction (the bundle is 1536-dim;
+   `clear()` drops the old collection, upserts at 1536-dim).
+4. `nt-mcp import-index <wrong-dim-bundle>` exits non-zero with a
+   `ValueError` and does not call `clear()` (existing data preserved).
+5. After `nt-mcp deploy-index --app nt-mcp` against the current bundle,
    the deployed `search_plugins` returns non-empty results for the
    sample query "biquad filter".
-5. Both new tests in `tests/test_vectordb.py` pass; no existing test
-   regresses.
+6. All three new tests in `tests/test_vectordb.py` pass; no existing
+   test regresses.
 
 ## Commit plan
 
 One commit:
 
 ```
-fix: detect embedding dim mismatch at serve startup
+fix: detect embedding dim mismatch at serve startup and import time
 
-- Add VectorDB.collection_dimension() and DimensionMismatchError.
+- Add VectorDB.collection_dimension() for on-disk dimension probe.
 - In cli.serve(), verify the on-disk dim matches EMBEDDING_DIMENSIONS
-  and exit with a clear remediation message if not.
+  and raise RuntimeError with a remediation message if not.
+- In VectorDB.import_index(), reject bundles whose dim differs from
+  EMBEDDING_DIMENSIONS before calling clear(), preserving existing data.
 - Doc note in .env.example.
-- Two tests for the dimension probe.
+- Three tests in tests/test_vectordb.py.
 
 Production recovery (operational, not in this commit):
   nt-mcp deploy-index --app nt-mcp
