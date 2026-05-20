@@ -1,0 +1,31 @@
+"""Tests for landing-page distribution helpers."""
+
+from __future__ import annotations
+
+import io
+import tarfile
+
+from nt_mcp.web import build_plugin_archive, install_script, landing_html
+
+
+def test_landing_mentions_mcp_endpoint() -> None:
+    html = landing_html("https://example.test")
+    assert "https://example.test/mcp" in html
+    assert "disting-nt-toolkit" in html
+
+
+def test_install_script_uses_base_url() -> None:
+    script = install_script("https://example.test/")
+    assert "https://example.test" in script
+    assert "/skills/disting-nt-toolkit.tar.gz" in script
+
+
+def test_plugin_archive_contains_manifest_and_skills() -> None:
+    archive_bytes = build_plugin_archive()
+    with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode="r:gz") as archive:
+        names = set(archive.getnames())
+
+    assert "disting-nt-toolkit/.claude-plugin/plugin.json" in names
+    assert "disting-nt-toolkit/skills/disting-nt-cpp-plugin-writer/SKILL.md" in names
+    assert "disting-nt-toolkit/skills/disting-nt-lua-scripter/SKILL.md" in names
+    assert "disting-nt-toolkit/commands/disting-plugin.md" in names

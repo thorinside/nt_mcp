@@ -1,0 +1,13 @@
+.venv
+data
+chroma
+specs
+.pytest_cache
+.mypy_cache
+.ruff_cache
+__pycache__
+*.pyc
+.env
+.git
+*.json.gz
+rebuild.log

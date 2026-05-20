@@ -1,0 +1,26 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv
+
+# Data and generated indexes
+data/
+chroma/
+*.json.gz
+rebuild.log
+
+# Local plans/scratch
+specs/
+
+# Local config
+.env
+.mcp.json
