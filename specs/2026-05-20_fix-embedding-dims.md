@@ -96,16 +96,22 @@ def collection_dimension(self) -> int | None:
     ChromaDB's public contract and has changed across versions.
     """
     res = self._collection.get(limit=1, include=["embeddings"])
-    embeddings = res.get("embeddings") or []
-    if not embeddings:
+    embeddings = res.get("embeddings")
+    if embeddings is None or len(embeddings) == 0:
         return None
     first = embeddings[0]
-    return int(getattr(first, "shape", (len(first),))[0]) if hasattr(first, "shape") else len(first)
+    # numpy 1-D arrays expose .shape == (N,); lists expose len().
+    if hasattr(first, "shape") and getattr(first, "shape", ()):
+        return int(first.shape[0])
+    return len(first)
 ```
 
-The `getattr` dance accommodates the fact that ChromaDB returns numpy
-arrays in newer versions and plain lists in older ones (both observed
-in this repo's `export_index`).
+The branching accommodates ChromaDB returning numpy arrays in newer
+versions and plain lists in older ones (both observed in this repo's
+`export_index`). The `getattr(first, "shape", ())` guards against
+0-d / scalar edge cases (would return `len()` fallback which would
+itself error — caller would see a `TypeError`, not a wrong dimension,
+which is acceptable as a fail-loud behaviour).
 
 Note: we will verify during implementation that `include=["embeddings"]`
 actually returns the embeddings (some ChromaDB versions require
@@ -142,6 +148,13 @@ def serve(...):
 `vectordb.py`. Click renders uncaught exceptions with a non-zero exit
 status and the full message, which is what we want.
 
+Env-var mapping: pydantic-settings (see `config.py`, `Settings.model_config`
+with `env_prefix=""`) maps `EMBEDDING_DIMENSIONS` (env / `.env`) →
+`settings.embedding_dimensions` (Python attribute). Default is `1536`
+(`config.py:17`); if the env var is missing the default applies. The
+error message uses the env-var spelling because that is the lever an
+operator turns.
+
 Why hoist the check to the CLI rather than `_get_db()`:
 
 - `_get_db()` is a lazy module-level singleton in `server.py`. The first
@@ -151,8 +164,11 @@ Why hoist the check to the CLI rather than `_get_db()`:
   performs the check before `mcp.run` starts accepting requests.
 - Other CLI commands never call `_get_db()`, so they're untouched.
 
-If `EMBEDDING_DIMENSIONS=0` (the local-LM-Studio path), the check is
-skipped because we genuinely don't know the expected dimension.
+The `embedding_dimensions > 0` gate is an operator escape hatch: setting
+`EMBEDDING_DIMENSIONS=0` disables the startup check (e.g. for a one-off
+recovery boot where the operator has accepted the dim risk). It is **not**
+a supported steady-state config. The audit pathway for production is to
+keep the env var at 1536 and rely on the check.
 
 ### 3. What happens in the mismatch state
 
@@ -269,6 +285,20 @@ edges:
   Intentional: the only state in which the auto-refresh runs is right
   after `clear()`, where the new collection is empty and the check
   would short-circuit anyway.
+- **Stale bundle on operator workstation.** `deploy-index` blindly
+  uploads whatever bundle is on disk. If `index-bundle.json.gz` was
+  produced under a previous embedding model (e.g. an old 384-dim
+  bundle still in a working tree), `deploy-index` would re-introduce
+  the bug. Mitigation: the deployment workflow is "rebuild → export →
+  deploy" via `publish-index` (`cli.py:240`), which always rebuilds
+  first using the current embedder. Operators using `deploy-index`
+  directly are expected to verify the bundle. Not enforced in code
+  because it would couple the deploy path to live embedder config.
+- **Unset env var.** If `EMBEDDING_DIMENSIONS` is unset entirely,
+  `settings.embedding_dimensions` falls back to the `1536` default
+  (`config.py:17`). That matches the current model, so the check
+  remains correct. A future model change requires updating the
+  default in `config.py` *and* setting the env var on production.
 
 ## Acceptance criteria
 
