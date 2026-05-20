@@ -321,6 +321,15 @@ class VectorDB:
         if total == 0:
             raise ValueError("Bundle is empty, nothing to import")
 
+        bundle_dim = len(embeddings[0])
+        if bundle_dim != settings.embedding_dimensions:
+            raise ValueError(
+                f"Bundle dimension {bundle_dim} does not match "
+                f"EMBEDDING_DIMENSIONS={settings.embedding_dimensions}. "
+                "Rebuild the bundle with the current embedder, or set "
+                "EMBEDDING_DIMENSIONS to match the bundle."
+            )
+
         # Clear and re-import
         self.clear()
 
