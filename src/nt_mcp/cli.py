@@ -49,7 +49,7 @@ def serve(host: str | None, port: int | None, transport: str) -> None:
     db = _get_db()
     actual = db.collection_dimension()
     if actual is not None and actual != settings.embedding_dimensions:
-        raise RuntimeError(
+        raise click.ClickException(
             f"Collection 'nt_plugins' has dimension {actual}, but "
             f"EMBEDDING_DIMENSIONS={settings.embedding_dimensions}. "
             "Recover with: nt-mcp import-index <bundle>"
