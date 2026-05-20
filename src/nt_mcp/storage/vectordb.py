@@ -195,6 +195,19 @@ class VectorDB:
             github_link=SearchResult.make_github_link(repo_url, file_path, start_line, end_line),
         )
 
+    def collection_dimension(self) -> int | None:
+        """Return the embedding dimension recorded for the collection,
+        or None if the collection is empty (no dimension yet locked in).
+        """
+        res = self._collection.get(limit=1, include=["embeddings"])
+        embeddings = res.get("embeddings")
+        if embeddings is None or len(embeddings) == 0:
+            return None
+        first = embeddings[0]
+        if hasattr(first, "shape") and getattr(first, "shape", ()):
+            return int(first.shape[0])
+        return len(first)
+
     def clear(self) -> None:
         """Delete all chunks from the collection."""
         self._client.delete_collection(COLLECTION_NAME)
