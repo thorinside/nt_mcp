@@ -18,8 +18,6 @@ chroma/
 *.json.gz
 rebuild.log
 
-# Local plans/scratch
-specs/
 
 # Local config
 .env

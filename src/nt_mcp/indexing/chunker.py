@@ -158,14 +158,15 @@ def _chunk_cpp_treesitter(
 ) -> list[CodeChunk]:
     """Parse C++ with tree-sitter and extract semantic chunks."""
     parser, lang = _get_ts_parser()
-    tree = parser.parse(source.encode("utf-8"))
+    source_bytes = source.encode("utf-8")
+    tree = parser.parse(source_bytes)
     root = tree.root_node
     chunks: list[CodeChunk] = []
 
     for node in root.children:
         start_line = node.start_point[0] + 1
         end_line = node.end_point[0] + 1
-        text = source[node.start_byte:node.end_byte]
+        text = _node_text(source_bytes, node)
 
         if node.type == "function_definition":
             chunk_type = _classify_cpp_function(text, node=node)
@@ -183,6 +184,17 @@ def _chunk_cpp_treesitter(
                 chunks.append(_make_chunk(plugin, rel_path, "algorithm", text, start_line, end_line))
 
     return chunks
+
+
+def _node_text(source_bytes: bytes, node) -> str:
+    """Decode source text for a tree-sitter node.
+
+    Tree-sitter offsets are byte offsets, not Python string indices. Slicing
+    the decoded source directly corrupts chunks whenever non-ASCII text appears
+    earlier in the file (for example comments containing “—”), producing
+    snippets like "c void" or "at process...". Slice bytes first, then decode.
+    """
+    return source_bytes[node.start_byte:node.end_byte].decode("utf-8", errors="replace")
 
 
 def _classify_cpp_function(text: str, node=None) -> str:

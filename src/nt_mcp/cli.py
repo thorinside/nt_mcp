@@ -38,13 +38,25 @@ def cli(verbose: bool) -> None:
 def serve(host: str | None, port: int | None, transport: str) -> None:
     """Start the MCP server."""
     from nt_mcp.config import settings
-    from nt_mcp.server import mcp
+    from nt_mcp.server import _get_db, mcp
 
     h = host if host is not None else settings.host
     p = port if port is not None else settings.port
 
     mcp.settings.host = h
     mcp.settings.port = p
+
+    db = _get_db()
+    actual = db.collection_dimension()
+    if actual is not None and actual != settings.embedding_dimensions:
+        click.echo(
+            f"Warning: Collection 'nt_plugins' has dimension {actual}, but "
+            f"EMBEDDING_DIMENSIONS={settings.embedding_dimensions}. "
+            "Semantic search will return an error until you recover with: "
+            "nt-mcp import-index <bundle>",
+            err=True,
+        )
+
     mcp.run(transport=transport)
 
 

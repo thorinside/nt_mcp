@@ -8,6 +8,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, PlainTextResponse, Response
 
 from nt_mcp import web
+from nt_mcp.config import settings
 
 from nt_mcp.storage.vectordb import VectorDB
 from nt_mcp.tools.search import search_plugins as _search_plugins
@@ -73,6 +74,18 @@ def _get_db() -> VectorDB:
     return _db
 
 
+def _dimension_mismatch_error(db: VectorDB) -> str | None:
+    """Return an operator-facing error when query embeddings won't match the index."""
+    actual = db.collection_dimension()
+    if actual is None or actual == settings.embedding_dimensions:
+        return None
+    return (
+        f"Index dimension mismatch: collection 'nt_plugins' has dimension {actual}, "
+        f"but EMBEDDING_DIMENSIONS={settings.embedding_dimensions}. "
+        "Re-import a matching OpenAI embedding bundle with: nt-mcp import-index <bundle>"
+    )
+
+
 @mcp.tool()
 def search_plugins(
     query: str,
@@ -102,8 +115,12 @@ def search_plugins(
     if not query or not query.strip():
         return [{"error": "query must be a non-empty string"}]
     top_k = max(1, min(top_k, 50))
+    db = _get_db()
+    dimension_error = _dimension_mismatch_error(db)
+    if dimension_error:
+        return [{"error": dimension_error}]
     results = _search_plugins(
-        _get_db(), query, top_k, category, language, api_functions, dsp_techniques, include_full_file,
+        db, query, top_k, category, language, api_functions, dsp_techniques, include_full_file,
     )
     return [r.model_dump() for r in results]
 

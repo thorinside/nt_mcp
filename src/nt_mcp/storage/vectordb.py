@@ -195,6 +195,37 @@ class VectorDB:
             github_link=SearchResult.make_github_link(repo_url, file_path, start_line, end_line),
         )
 
+    def collection_dimension(self) -> int | None:
+        """Return the embedding dimension recorded for the collection,
+        or None if no dimension has been locked in yet.
+
+        Chroma locks the embedding dim into the collection model on the first
+        add, and that lock persists across row deletions (the HNSW index still
+        expects that dimension). Read the recorded dim from the collection
+        model rather than sampling a stored row, so we still detect the lock
+        when the collection has been emptied. Falls back to sampling a row
+        only if the model does not expose a dimension (older bundles, or
+        unexpected backend behavior).
+        """
+        # Re-fetch the collection to pick up the locked dim — the cached
+        # reference is populated at construction time and does not update
+        # in place after the first add.
+        try:
+            model = self._client.get_collection(name=COLLECTION_NAME).get_model()
+            dim = getattr(model, "dimension", None)
+            if dim is not None:
+                return int(dim)
+        except Exception:
+            pass
+        res = self._collection.get(limit=1, include=["embeddings"])
+        embeddings = res.get("embeddings")
+        if embeddings is None or len(embeddings) == 0:
+            return None
+        first = embeddings[0]
+        if hasattr(first, "shape") and getattr(first, "shape", ()):
+            return int(first.shape[0])
+        return len(first)
+
     def clear(self) -> None:
         """Delete all chunks from the collection."""
         self._client.delete_collection(COLLECTION_NAME)
@@ -307,6 +338,28 @@ class VectorDB:
 
         if total == 0:
             raise ValueError("Bundle is empty, nothing to import")
+
+        if not (len(embeddings) == len(metadatas) == len(documents) == total):
+            raise ValueError(
+                f"Bundle arrays have mismatched length: "
+                f"ids={total}, embeddings={len(embeddings)}, "
+                f"metadatas={len(metadatas)}, documents={len(documents)}"
+            )
+
+        # Validate every embedding length matches the configured dim before
+        # clearing — a mixed-dim bundle that passes a first-element-only
+        # preflight would otherwise wipe the collection and then crash
+        # mid-upsert.
+        expected_dim = settings.embedding_dimensions
+        for i, emb in enumerate(embeddings):
+            emb_dim = len(emb)
+            if emb_dim != expected_dim:
+                raise ValueError(
+                    f"Bundle embedding at index {i} has dimension {emb_dim}, "
+                    f"expected {expected_dim} (EMBEDDING_DIMENSIONS). "
+                    "Rebuild the bundle with the current embedder, or set "
+                    "EMBEDDING_DIMENSIONS to match the bundle."
+                )
 
         # Clear and re-import
         self.clear()

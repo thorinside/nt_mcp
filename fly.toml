@@ -10,6 +10,7 @@ primary_region = "sjc"
 
 [env]
   EMBEDDING_MODEL = "text-embedding-3-small"
+  EMBEDDING_DIMENSIONS = "1536"
 
 [mounts]
   source = "chromadb_data"

@@ -70,3 +70,31 @@ def test_chunk_ids_are_deterministic(sample_plugin: PluginEntry, sample_cpp_file
     ids1 = sorted(c.chunk_id for c in chunks1)
     ids2 = sorted(c.chunk_id for c in chunks2)
     assert ids1 == ids2
+
+
+def test_cpp_tree_sitter_chunks_slice_utf8_by_byte_offsets(tmp_path: Path, sample_plugin: PluginEntry) -> None:
+    """Tree-sitter byte offsets must not be used as decoded-string indexes.
+
+    A non-ASCII character before a function used to shift all later chunks,
+    yielding truncated content such as "c void ..." instead of "static void ...".
+    """
+    plugin_dir = tmp_path / "utf8-plugin"
+    plugin_dir.mkdir()
+    cpp_file = plugin_dir / "plugin.cpp"
+    cpp_file.write_text(
+        "// Unicode before function: —\n"
+        "static void spectralFeaturesBegin() {\n"
+        "    int spectralBandProgress = 0;\n"
+        "    bool spectralInProgress = true;\n"
+        "    float spectralTotalEnergy = 0.0f;\n"
+        "    float spectralWeightedFreq = 0.0f;\n"
+        "    spectralWeightedFreq += spectralTotalEnergy;\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    chunks = chunk_plugin(sample_plugin, plugin_dir)
+    helper = next(c for c in chunks if c.chunk_type == "dsp_helper")
+
+    assert helper.content.startswith("static void spectralFeaturesBegin()")
+    assert "spectralWeightedFreq += spectralTotalEnergy" in helper.content
