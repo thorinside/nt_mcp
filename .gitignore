@@ -22,3 +22,4 @@ rebuild.log
 # Local config
 .env
 .mcp.json
+!claude-plugin/.mcp.json

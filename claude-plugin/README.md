@@ -10,11 +10,12 @@ Claude Code plugin for Expert Sleepers disting NT development.
 
 ## Install from this marketplace repo
 
-After this repository is public:
+After this repository is public, install the plugin and hosted MCP from a shell:
 
-```text
-/plugin marketplace add thorinside/nt_mcp
-/plugin install disting-nt-toolkit@nt-mcp
+```bash
+claude plugin marketplace add thorinside/nt_mcp --sparse .claude-plugin claude-plugin
+claude plugin install disting-nt-toolkit@nt-mcp
+claude mcp add --transport http --scope user nt-mcp https://nt-mcp.fly.dev/mcp
 ```
 
 If the repo is published under another GitHub owner/name, replace `thorinside/nt_mcp` with that repository.
@@ -33,6 +34,7 @@ This plugin pairs well with the hosted MCP server:
 {
   "mcpServers": {
     "nt-mcp": {
+      "type": "http",
       "url": "https://nt-mcp.fly.dev/mcp"
     }
   }

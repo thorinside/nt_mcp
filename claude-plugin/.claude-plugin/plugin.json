@@ -1,1 +1,23 @@
-{"name":"disting-nt-toolkit","version":"0.1.0","description":"Claude Code skills and a /disting-plugin wizard for developing Expert Sleepers disting NT C++ plugins and Lua scripts.","author":{"name":"Neal Sanche","url":"https://nosuch.dev"},"homepage":"https://nt-mcp.fly.dev","repository":"https://github.com/thorinside/nt_mcp","license":"MIT","keywords":["disting-nt","eurorack","expert-sleepers","claude-skills","cpp","lua","mcp"]}
+{
+  "name": "disting-nt-toolkit",
+  "version": "0.1.0",
+  "description": "Claude Code skills and a /disting-plugin wizard for developing Expert Sleepers disting NT C++ plugins and Lua scripts.",
+  "author": {
+    "name": "Neal Sanche",
+    "url": "https://nosuch.dev"
+  },
+  "homepage": "https://nt-mcp.fly.dev",
+  "repository": "https://github.com/thorinside/nt_mcp",
+  "license": "MIT",
+  "keywords": [
+    "disting-nt",
+    "eurorack",
+    "expert-sleepers",
+    "claude-skills",
+    "cpp",
+    "lua",
+    "mcp"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json"
+}

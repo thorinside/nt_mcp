@@ -18,6 +18,9 @@ def test_install_script_uses_base_url() -> None:
     script = install_script("https://example.test/")
     assert "https://example.test" in script
     assert "/skills/disting-nt-toolkit.tar.gz" in script
+    assert "claude plugin marketplace add thorinside/nt_mcp --sparse .claude-plugin claude-plugin" in script
+    assert 'claude plugin install "disting-nt-toolkit@nt-mcp"' in script
+    assert 'claude mcp add --transport http --scope user nt-mcp "$BASE_URL/mcp"' in script
 
 
 def test_plugin_archive_contains_manifest_and_skills() -> None:
@@ -26,6 +29,7 @@ def test_plugin_archive_contains_manifest_and_skills() -> None:
         names = set(archive.getnames())
 
     assert "disting-nt-toolkit/.claude-plugin/plugin.json" in names
+    assert "disting-nt-toolkit/.mcp.json" in names
     assert "disting-nt-toolkit/skills/disting-nt-cpp-plugin-writer/SKILL.md" in names
     assert "disting-nt-toolkit/skills/disting-nt-lua-scripter/SKILL.md" in names
     assert "disting-nt-toolkit/commands/disting-plugin.md" in names

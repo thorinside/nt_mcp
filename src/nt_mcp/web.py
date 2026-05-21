@@ -62,38 +62,36 @@ INSTALL_SCRIPT = r'''#!/usr/bin/env bash
 set -euo pipefail
 
 BASE_URL="${NT_MCP_URL:-__BASE_URL__}"
-TMP_DIR="$(mktemp -d)"
-cleanup() { rm -rf "$TMP_DIR"; }
+TMP_DIR=""
+cleanup() {
+  if [ -n "$TMP_DIR" ]; then
+    rm -rf "$TMP_DIR"
+  fi
+}
 trap cleanup EXIT
 
-printf 'Downloading Disting NT Toolkit from %s\n' "$BASE_URL"
-curl -fsSL "$BASE_URL/skills/disting-nt-toolkit.tar.gz" -o "$TMP_DIR/disting-nt-toolkit.tar.gz"
-tar -xzf "$TMP_DIR/disting-nt-toolkit.tar.gz" -C "$TMP_DIR"
-PLUGIN_DIR="$TMP_DIR/disting-nt-toolkit"
+configure_mcp() {
+  if claude mcp get nt-mcp >/dev/null 2>&1; then
+    printf 'MCP server nt-mcp is already configured.\n'
+  elif claude mcp add --transport http --scope user nt-mcp "$BASE_URL/mcp"; then
+    printf 'Configured MCP server nt-mcp at %s/mcp.\n' "$BASE_URL"
+  else
+    printf 'Could not configure the MCP server automatically. Run:\n'
+    printf '  claude mcp add --transport http --scope user nt-mcp %s/mcp\n' "$BASE_URL"
+  fi
+}
 
 if command -v claude >/dev/null 2>&1; then
-  MARKETPLACE_DIR="$HOME/.claude/plugins/marketplaces/nt-mcp-local"
-  mkdir -p "$MARKETPLACE_DIR/plugins" "$MARKETPLACE_DIR/.claude-plugin"
-  rm -rf "$MARKETPLACE_DIR/plugins/disting-nt-toolkit"
-  cp -R "$PLUGIN_DIR" "$MARKETPLACE_DIR/plugins/disting-nt-toolkit"
-  cat > "$MARKETPLACE_DIR/.claude-plugin/marketplace.json" <<'JSON'
-{
-  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
-  "name": "nt-mcp-local",
-  "description": "Local install of Disting NT Toolkit downloaded from nt-mcp.fly.dev",
-  "plugins": [
-    {
-      "name": "disting-nt-toolkit",
-      "description": "Claude Code skills and /disting-plugin wizard for Expert Sleepers disting NT development.",
-      "category": "development",
-      "source": "./plugins/disting-nt-toolkit",
-      "homepage": "https://nt-mcp.fly.dev"
-    }
-  ]
-}
-JSON
-  claude plugin marketplace add "$MARKETPLACE_DIR" >/dev/null 2>&1 || true
-  if claude plugin install "disting-nt-toolkit@nt-mcp-local" || claude plugin enable "disting-nt-toolkit@nt-mcp-local"; then
+  if claude plugin marketplace add thorinside/nt_mcp --sparse .claude-plugin claude-plugin; then
+    claude plugin marketplace update nt-mcp >/dev/null 2>&1 || true
+    printf '\nRegistered Claude Code marketplace: thorinside/nt_mcp\n'
+  else
+    printf '\nClaude plugin marketplace registration failed; falling back to direct skill copy.\n'
+  fi
+
+  if claude plugin install "disting-nt-toolkit@nt-mcp" || claude plugin enable "disting-nt-toolkit@nt-mcp"; then
+    claude plugin update --scope user disting-nt-toolkit >/dev/null 2>&1 || true
+    configure_mcp
     printf '\nInstalled Disting NT Toolkit through Claude Code plugin manager.\n'
     printf 'Restart Claude Code if the new skills do not appear immediately.\n'
     exit 0
@@ -101,11 +99,21 @@ JSON
   printf '\nClaude plugin manager install failed; falling back to direct skill copy.\n'
 fi
 
+TMP_DIR="$(mktemp -d)"
+printf 'Downloading Disting NT Toolkit from %s\n' "$BASE_URL"
+curl -fsSL "$BASE_URL/skills/disting-nt-toolkit.tar.gz" -o "$TMP_DIR/disting-nt-toolkit.tar.gz"
+tar -xzf "$TMP_DIR/disting-nt-toolkit.tar.gz" -C "$TMP_DIR"
+PLUGIN_DIR="$TMP_DIR/disting-nt-toolkit"
+
 mkdir -p "$HOME/.claude/skills" "$HOME/.claude/commands"
 cp -R "$PLUGIN_DIR/skills/"* "$HOME/.claude/skills/"
 if [ -f "$PLUGIN_DIR/commands/disting-plugin.md" ]; then
   sed "s#\${CLAUDE_PLUGIN_ROOT}/skills#$HOME/.claude/skills#g" \
     "$PLUGIN_DIR/commands/disting-plugin.md" > "$HOME/.claude/commands/disting-plugin.md"
+fi
+
+if command -v claude >/dev/null 2>&1; then
+  configure_mcp
 fi
 
 printf '\nInstalled skills directly into ~/.claude/skills and command into ~/.claude/commands.\n'
@@ -290,8 +298,9 @@ LANDING_HTML = r'''<!doctype html>
         </div>
         <div>
           <div class="code"><button class="copy">copy</button><pre><code>curl -fsSL __BASE_URL__/install.sh | bash</code></pre></div>
-          <div class="code"><button class="copy">copy</button><pre><code>/plugin marketplace add thorinside/nt_mcp
-/plugin install disting-nt-toolkit@nt-mcp</code></pre></div>
+          <div class="code"><button class="copy">copy</button><pre><code>claude plugin marketplace add thorinside/nt_mcp --sparse .claude-plugin claude-plugin
+claude plugin install disting-nt-toolkit@nt-mcp
+claude mcp add --transport http --scope user nt-mcp __BASE_URL__/mcp</code></pre></div>
           <div class="code"><button class="copy">copy</button><pre><code>curl -LO __BASE_URL__/skills/disting-nt-toolkit.tar.gz
 tar -xzf disting-nt-toolkit.tar.gz
 claude plugin validate disting-nt-toolkit</code></pre></div>

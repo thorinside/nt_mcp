@@ -12,11 +12,12 @@ Disting NT Community RAG MCP Server — semantic search over community plugin co
 
 This repo includes a distributable Claude Code plugin in `claude-plugin/` and a marketplace manifest in `.claude-plugin/marketplace.json`.
 
-After publishing the repo publicly, users can install the skills with:
+After publishing the repo publicly, users can install the skills and MCP from a shell with:
 
-```text
-/plugin marketplace add thorinside/nt_mcp
-/plugin install disting-nt-toolkit@nt-mcp
+```bash
+claude plugin marketplace add thorinside/nt_mcp --sparse .claude-plugin claude-plugin
+claude plugin install disting-nt-toolkit@nt-mcp
+claude mcp add --transport http --scope user nt-mcp https://nt-mcp.fly.dev/mcp
 ```
 
 If the GitHub repo lives under another owner/name, replace `thorinside/nt_mcp`.

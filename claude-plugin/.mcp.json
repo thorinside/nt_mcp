@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "nt-mcp": {
+      "type": "http",
+      "url": "https://nt-mcp.fly.dev/mcp"
+    }
+  }
+}
