@@ -31,7 +31,7 @@ _NT_algorithm* construct(const _NT_algorithmMemoryPtrs& ptrs,
 }
 
 void step(_NT_algorithm* self, float* busFrames, int numFramesBy4) {
-    _myAlgorithm* pThis = (_myAlgorithm*)self;
+    _myAlgorithm* pThis = static_cast<_myAlgorithm*>(self);
     int numFrames = numFramesBy4 * 4;
     const float* in = busFrames + (pThis->v[kParamInput] - 1) * numFrames;
     float* out = busFrames + (pThis->v[kParamOutput] - 1) * numFrames;
@@ -43,7 +43,7 @@ void step(_NT_algorithm* self, float* busFrames, int numFramesBy4) {
 }
 
 static const _NT_factory factory = {
-    .guid = NT_MULTICHAR('M', 'y', 'F', 'x'),
+    .guid = fourCc('M', 'y', 'F', 'x'),
     .name = "My Effect",
     .calculateRequirements = calculateRequirements,
     .construct = construct,
@@ -55,7 +55,7 @@ uintptr_t pluginEntry(_NT_selector selector, uint32_t data) {
     switch (selector) {
         case kNT_selector_version: return kNT_apiVersionCurrent;
         case kNT_selector_numFactories: return 1;
-        case kNT_selector_factoryInfo: return (uintptr_t)((data == 0) ? &factory : NULL);
+        case kNT_selector_factoryInfo: return data == 0 ? reinterpret_cast<uintptr_t>(&factory) : 0;
     }
     return 0;
 }
@@ -70,13 +70,14 @@ NT_PARAMETER_AUDIO_OUTPUT_WITH_MODE("Output", 1, 13)
 NT_PARAMETER_CV_INPUT("CV", 0, 0)
 
 // Numeric
-{ .name = "Gain", .min = 0, .max = 100, .def = 50, .unit = kNT_unitPercent }
-{ .name = "Freq", .min = 20, .max = 20000, .def = 440, .unit = kNT_unitHz }
-{ .name = "Time", .min = 1, .max = 5000, .def = 100, .unit = kNT_unitMs }
+makeParameter("Gain", 0, 100, 50, kNT_unitPercent, 0, nullptr)
+makeParameter("Freq", 20, 20000, 440, kNT_unitHz, 0, nullptr)
+makeParameter("Time", 1, 5000, 100, kNT_unitMs, 0, nullptr)
 
 // Enum
-static const char* opts[] = {"A", "B", "C", NULL};
-{ .name = "Mode", .min = 0, .max = 2, .def = 0, .unit = kNT_unitEnum, .enumStrings = opts }
+static char const * const opts[] = { "A", "B", "C" };
+static_assert(arrayCount(opts) == 3, "Mode string table mismatch");
+makeParameter("Mode", 0, 2, 0, kNT_unitEnum, 0, opts)
 ```
 </common_parameter_types>
 
@@ -109,14 +110,14 @@ req.dtc = sizeof(_myAlgorithm_DTC);
 <construction_with_dtc>
 ```cpp
 // Construction with DTC
-_myAlgorithm* alg = new (ptrs.sram) _myAlgorithm((_myAlgorithm_DTC*)ptrs.dtc);
+_myAlgorithm* alg = new (ptrs.sram) _myAlgorithm(reinterpret_cast<_myAlgorithm_DTC*>(ptrs.dtc));
 ```
 </construction_with_dtc>
 
 <construction_with_dram>
 ```cpp
 // Construction with DRAM
-_myAlgorithm_DRAM* dram = (_myAlgorithm_DRAM*)ptrs.dram;
+_myAlgorithm_DRAM* dram = reinterpret_cast<_myAlgorithm_DRAM*>(ptrs.dram);
 memset(dram->buffer, 0, sizeof(dram->buffer));
 ```
 </construction_with_dram>
@@ -281,7 +282,7 @@ struct Oscillator {
 <midi_handling>
 ```cpp
 void midiMessage(_NT_algorithm* self, uint8_t b0, uint8_t b1, uint8_t b2) {
-    _myAlgorithm* pThis = (_myAlgorithm*)self;
+    _myAlgorithm* pThis = static_cast<_myAlgorithm*>(self);
 
     int status = b0 & 0xf0;
     int channel = b0 & 0x0f;
@@ -315,7 +316,7 @@ void midiMessage(_NT_algorithm* self, uint8_t b0, uint8_t b1, uint8_t b2) {
 <drawing_basics>
 ```cpp
 bool draw(_NT_algorithm* self) {
-    _myAlgorithm* pThis = (_myAlgorithm*)self;
+    _myAlgorithm* pThis = static_cast<_myAlgorithm*>(self);
 
     // Text
     NT_drawText(10, 20, "Title");
@@ -387,7 +388,7 @@ void setupUi(_NT_algorithm* self, _NT_float3& pots) {
 int n = ARRAY_SIZE(myArray);
 
 // GUID (must have capital letter)
-NT_MULTICHAR('M', 'y', 'F', 'x')
+fourCc('M', 'y', 'F', 'x')
 
 // Sample rate
 float sr = NT_globals.sampleRate;
@@ -440,14 +441,14 @@ else
 <wrong_guid>
 ```cpp
 // ❌ WRONG: All lowercase GUID (reserved for firmware)
-.guid = NT_MULTICHAR('m', 'y', 'f', 'x')
+.guid = fourCc('m', 'y', 'f', 'x')
 
 // ⚠️  Has capitals but doesn't follow convention
-.guid = NT_MULTICHAR('M', 'y', 'f', 'x')
+.guid = fourCc('M', 'y', 'f', 'x')
 
 // ✅ CORRECT: [Developer ID][Plugin ID] convention
-.guid = NT_MULTICHAR('T', 'h', 'O', 's')  // Thorinside + Oscillator
-.guid = NT_MULTICHAR('N', 's', 'F', 'x')  // Nealsanche + Effect
+.guid = fourCc('T', 'h', 'O', 's')  // Thorinside + Oscillator
+.guid = fourCc('N', 's', 'F', 'x')  // Nealsanche + Effect
 ```
 </wrong_guid>
 
@@ -502,7 +503,7 @@ struct _timerAlgorithm : public _NT_algorithm {
 };
 
 void step(_NT_algorithm* self, float* busFrames, int numFramesBy4) {
-    _timerAlgorithm* pThis = (_timerAlgorithm*)self;
+    _timerAlgorithm* pThis = static_cast<_timerAlgorithm*>(self);
     int numSamples = 4 * numFramesBy4;
 
     pThis->countdown -= numSamples;
@@ -547,7 +548,7 @@ void calculateRequirements(_NT_algorithmRequirements& req,
 _NT_algorithm* construct(const _NT_algorithmMemoryPtrs& ptrs,
                         const _NT_algorithmRequirements& req,
                         const int32_t* specifications) {
-    _oscillator_DTC* dtc = (_oscillator_DTC*)ptrs.dtc;
+    _oscillator_DTC* dtc = reinterpret_cast<_oscillator_DTC*>(ptrs.dtc);
     memset(dtc, 0, sizeof(_oscillator_DTC));
 
     _synthAlgorithm* alg = new (ptrs.sram) _synthAlgorithm(dtc);
@@ -609,8 +610,7 @@ enum {
 static const _NT_parameter parameters[] = {
     NT_PARAMETER_CV_INPUT("CV", 1, 1)
     NT_PARAMETER_AUDIO_OUTPUT_WITH_MODE("Output", 1, 13)
-    { .name = "Scl file", .min = 0, .max = 32767, .def = 0,
-      .unit = kNT_unitConfirm, .scaling = 0, .enumStrings = NULL },
+    makeParameter("Scl file", 0, 32767, 0, kNT_unitConfirm, 0, nullptr),
 };
 
 static const uint8_t page1[] = { kParamScl };
@@ -645,7 +645,7 @@ struct _microtuning : public _NT_algorithm {
 };
 
 static void requestCallback(void* callbackData) {
-    _microtuning* pThis = (_microtuning*)callbackData;
+    _microtuning* pThis = static_cast<_microtuning*>(callbackData);
     pThis->awaitingCallback = false;
 }
 
@@ -696,7 +696,7 @@ int parameterString(_NT_algorithm* self, int p, int v, char* buff) {
 }
 
 void parameterChanged(_NT_algorithm* self, int p) {
-    _microtuning* pThis = (_microtuning*)self;
+    _microtuning* pThis = static_cast<_microtuning*>(self);
 
     if (p == kParamScl) {
         if (!pThis->awaitingCallback) {
@@ -708,7 +708,7 @@ void parameterChanged(_NT_algorithm* self, int p) {
 }
 
 void step(_NT_algorithm* self, float* busFrames, int numFramesBy4) {
-    _microtuning* pThis = (_microtuning*)self;
+    _microtuning* pThis = static_cast<_microtuning*>(self);
 
     // SD card mount detection
     bool cardMounted = NT_isSdCardMounted();
@@ -744,7 +744,7 @@ void step(_NT_algorithm* self, float* busFrames, int numFramesBy4) {
 }
 
 bool draw(_NT_algorithm* self) {
-    _microtuning* pThis = (_microtuning*)self;
+    _microtuning* pThis = static_cast<_microtuning*>(self);
 
     char buff[16];
     NT_intToString(buff, pThis->request.numNotes);
@@ -757,7 +757,7 @@ bool draw(_NT_algorithm* self) {
 }
 
 static const _NT_factory factory = {
-    .guid = NT_MULTICHAR('N', 's', 'M', 't'),
+    .guid = fourCc('N', 's', 'M', 't'),
     .name = "Microtuning Example",
     .description = "Loads Scala (.scl) tuning files",
     .numSpecifications = 0,
@@ -774,7 +774,7 @@ uintptr_t pluginEntry(_NT_selector selector, uint32_t data) {
     switch (selector) {
         case kNT_selector_version: return kNT_apiVersionCurrent;
         case kNT_selector_numFactories: return 1;
-        case kNT_selector_factoryInfo: return (uintptr_t)((data == 0) ? &factory : NULL);
+        case kNT_selector_factoryInfo: return data == 0 ? reinterpret_cast<uintptr_t>(&factory) : 0;
     }
     return 0;
 }
@@ -855,31 +855,25 @@ Dynamic parameter page resizing (API v13+):
 // Two modes with different parameter counts
 enum { kParamMode, kNumCommonParams };
 
-static const char* modeStrings[] = { "Simple", "Advanced", NULL };
+static char const * const modeStrings[] = { "Simple", "Advanced" };
+static_assert(arrayCount(modeStrings) == 2, "Mode string table mismatch");
 
 static const _NT_parameter commonParams[] = {
-    { .name = "Mode", .min = 0, .max = 1, .def = 0,
-      .unit = kNT_unitEnum, .scaling = 0, .enumStrings = modeStrings },
+    makeParameter("Mode", 0, 1, 0, kNT_unitEnum, 0, modeStrings),
 };
 
 // Simple mode: 2 params
 static const _NT_parameter simpleParams[] = {
-    { .name = "Rate", .min = 1, .max = 100, .def = 50,
-      .unit = kNT_unitPercent, .scaling = 0, .enumStrings = NULL },
-    { .name = "Depth", .min = 0, .max = 100, .def = 50,
-      .unit = kNT_unitPercent, .scaling = 0, .enumStrings = NULL },
+    makeParameter("Rate", 1, 100, 50, kNT_unitPercent, 0, nullptr),
+    makeParameter("Depth", 0, 100, 50, kNT_unitPercent, 0, nullptr),
 };
 
 // Advanced mode: 4 params
 static const _NT_parameter advancedParams[] = {
-    { .name = "Rate", .min = 1, .max = 100, .def = 50,
-      .unit = kNT_unitPercent, .scaling = 0, .enumStrings = NULL },
-    { .name = "Depth", .min = 0, .max = 100, .def = 50,
-      .unit = kNT_unitPercent, .scaling = 0, .enumStrings = NULL },
-    { .name = "Shape", .min = 0, .max = 3, .def = 0,
-      .unit = kNT_unitNone, .scaling = 0, .enumStrings = NULL },
-    { .name = "Phase", .min = 0, .max = 360, .def = 0,
-      .unit = kNT_unitDegrees, .scaling = 0, .enumStrings = NULL },
+    makeParameter("Rate", 1, 100, 50, kNT_unitPercent, 0, nullptr),
+    makeParameter("Depth", 0, 100, 50, kNT_unitPercent, 0, nullptr),
+    makeParameter("Shape", 0, 3, 0, kNT_unitNone, 0, nullptr),
+    makeParameter("Phase", 0, 360, 0, kNT_unitDegrees, 0, nullptr),
 };
 
 enum { kMaxModeParams = 4 };
@@ -924,7 +918,7 @@ _NT_algorithm* construct(const _NT_algorithmMemoryPtrs& ptrs,
 
 void parameterChanged(_NT_algorithm* self, int p) {
     if (p != kParamMode) return;
-    _myAlg* alg = (_myAlg*)self;
+    _myAlg* alg = static_cast<_myAlg*>(self);
     int algIdx = NT_algorithmIndex(self);
     if (algIdx < 0) return;
     uint32_t paramOffset = NT_parameterOffset();

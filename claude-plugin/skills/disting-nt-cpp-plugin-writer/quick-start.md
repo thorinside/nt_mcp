@@ -89,6 +89,27 @@ SOURCES = my_plugin.cpp
 ```
 </step_2_configure_makefile>
 
+<step_2b_configure_release_action>
+To publish tagged releases from GitHub, copy the release workflow template:
+
+```bash
+mkdir -p .github/workflows
+cp path/to/templates/release.yaml .github/workflows/release.yaml
+```
+
+Then replace every `my_plugin` placeholder with the Makefile's `PLUGIN_NAME`, and update the workflow title. The template expects:
+
+- `distingNT_API` committed as a git submodule
+- a `hardware` make target that writes `plugins/<PLUGIN_NAME>.o`
+- release tags named `v*`, for example `v0.1.0`
+
+The generated zip has the SD-card layout:
+
+```text
+programs/plug-ins/<PLUGIN_NAME>.o
+```
+</step_2b_configure_release_action>
+
 <step_3_customize_plugin>
 Edit `my_plugin.cpp` and make these essential changes:
 
@@ -182,6 +203,17 @@ Plugin built successfully: plugins/my_plugin.o
    - Load `my_plugin.o`
    - Start using your plugin!
 </step_6_deploy>
+
+<step_7_release>
+To create a GitHub release:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The workflow builds on `macos-latest`, installs `gcc-arm-embedded`, runs `make clean && make hardware`, zips the `.o` under `programs/plug-ins/`, and attaches the zip to the release with generated notes.
+</step_7_release>
 </create_first_plugin>
 
 <next_steps>

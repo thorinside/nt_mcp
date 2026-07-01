@@ -11,6 +11,20 @@
 #include <algorithm>
 #include <new>
 
+namespace {
+
+template <typename T, size_t N>
+constexpr size_t arrayCount(const T (&)[N]) {
+	return N;
+}
+
+constexpr uint32_t fourCc(char a, char b, char c, char d) {
+	return (static_cast<uint32_t>(a) << 0) |
+	       (static_cast<uint32_t>(b) << 8) |
+	       (static_cast<uint32_t>(c) << 16) |
+	       (static_cast<uint32_t>(d) << 24);
+}
+
 // --- Configuration ---
 static constexpr int kMaxChannels = 12;
 static constexpr int kWavetableBufferSize = 256 * 2048;
@@ -19,7 +33,7 @@ static constexpr int kWavetableBufferSize = 256 * 2048;
 enum { kSpecChannels };
 
 static const _NT_specification specifications[] = {
-	{ .name = "Channels", .min = 1, .max = kMaxChannels, .def = 2, .type = kNT_typeGeneric },
+	{ "Channels", 1, kMaxChannels, 2, kNT_typeGeneric },
 };
 
 // --- Parameters ---
@@ -38,22 +52,35 @@ enum {
 	kParamsPerChannel,
 };
 
+constexpr _NT_parameter makeParameter(const char* name, int16_t min, int16_t max, int16_t def, uint8_t unit, uint8_t scaling, char const * const * enumStrings) {
+	return { name, min, max, def, unit, scaling, enumStrings };
+}
+
 static const _NT_parameter sharedParameters[] = {
-	{ .name = "Wavetable", .min = 0, .max = 32767, .def = 0, .unit = kNT_unitNone, .scaling = 0, .enumStrings = NULL },
-	{ .name = "Index", .min = 0, .max = 1000, .def = 500, .unit = kNT_unitPercent, .scaling = kNT_scaling10, .enumStrings = NULL },
-	{ .name = "Depth", .min = 0, .max = 100, .def = 50, .unit = kNT_unitPercent, .scaling = 0, .enumStrings = NULL },
-	{ .name = "Gain", .min = -240, .max = 240, .def = 0, .unit = kNT_unitDb, .scaling = kNT_scaling10, .enumStrings = NULL },
+	makeParameter("Wavetable", 0, 32767, 0, kNT_unitNone, 0, nullptr),
+	makeParameter("Index", 0, 1000, 500, kNT_unitPercent, kNT_scaling10, nullptr),
+	makeParameter("Depth", 0, 100, 50, kNT_unitPercent, 0, nullptr),
+	makeParameter("Gain", -240, 240, 0, kNT_unitDb, kNT_scaling10, nullptr),
 };
 
+static_assert(arrayCount(sharedParameters) == kNumSharedParams, "Shared parameter table mismatch");
+
 static const _NT_parameter channelParamTemplate[] = {
-	NT_PARAMETER_AUDIO_INPUT("Input", 1, 1)
-	NT_PARAMETER_AUDIO_OUTPUT_WITH_MODE("Output", 1, 13)
+	makeParameter("Input", 1, kNT_lastBus, 1, kNT_unitAudioInput, 0, nullptr),
+	makeParameter("Output", 1, kNT_lastBus, 13, kNT_unitAudioOutput, 0, nullptr),
+	makeParameter("Output mode", 0, 1, 0, kNT_unitOutputMode, 0, nullptr),
 };
+
+static_assert(arrayCount(channelParamTemplate) == kParamsPerChannel, "Channel parameter table mismatch");
 
 static const uint8_t pageMain[] = { kParamWavetable, kParamWaveIndex, kParamDepth, kParamGain };
 
+constexpr _NT_parameterPage makePage(const char* name, uint8_t numParams, const uint8_t* params) {
+	return { name, numParams, 0, { 0, 0 }, params };
+}
+
 static const _NT_parameterPage sharedPages[] = {
-	{ .name = "Main", .numParams = ARRAY_SIZE(pageMain), .params = pageMain },
+	makePage("Main", static_cast<uint8_t>(arrayCount(pageMain)), pageMain),
 };
 
 // --- Algorithm Structures ---
@@ -63,7 +90,15 @@ struct _advanced_DTC {
 };
 
 struct _advancedAlgorithm : public _NT_algorithm {
-	_advancedAlgorithm() {}
+	_advancedAlgorithm() : params(nullptr), numParams(0), pages(nullptr), numPages(0),
+		pageArrays(nullptr), paramPages{ 0, nullptr }, dtc(nullptr),
+		wavetableBuffer(nullptr), wtRequest{}, numChannels(0),
+		cardMounted(false), wtLoading(false), wtLoaded(false) {
+		parameters = nullptr;
+		parameterPages = nullptr;
+		vIncludingCommon = nullptr;
+		v = nullptr;
+	}
 	~_advancedAlgorithm() {}
 
 	_NT_parameter* params;
@@ -85,7 +120,7 @@ struct _advancedAlgorithm : public _NT_algorithm {
 
 // --- Wavetable Callback ---
 static void wtCallback(void* data) {
-	_advancedAlgorithm* p = (_advancedAlgorithm*)data;
+	_advancedAlgorithm* p = static_cast<_advancedAlgorithm*>(data);
 	p->wtLoading = false;
 	p->wtLoaded = !p->wtRequest.error;
 }
@@ -109,13 +144,13 @@ static _NT_algorithm* construct(const _NT_algorithmMemoryPtrs& ptrs, const _NT_a
 	int npg = 1 + ch;
 
 	_advancedAlgorithm* alg = new (ptrs.sram) _advancedAlgorithm();
-	uint8_t* mem = (uint8_t*)ptrs.sram + sizeof(_advancedAlgorithm);
+	uint8_t* mem = static_cast<uint8_t*>(ptrs.sram) + sizeof(_advancedAlgorithm);
 
-	alg->params = (_NT_parameter*)mem;
+	alg->params = reinterpret_cast<_NT_parameter*>(mem);
 	mem += np * sizeof(_NT_parameter);
 	alg->numParams = np;
 
-	alg->pages = (_NT_parameterPage*)mem;
+	alg->pages = reinterpret_cast<_NT_parameterPage*>(mem);
 	mem += npg * sizeof(_NT_parameterPage);
 	alg->numPages = npg;
 
@@ -135,18 +170,18 @@ static _NT_algorithm* construct(const _NT_algorithmMemoryPtrs& ptrs, const _NT_a
 		uint8_t* pa = alg->pageArrays + c * kParamsPerChannel;
 		int base = kNumSharedParams + c * kParamsPerChannel;
 		for (int p = 0; p < kParamsPerChannel; ++p) pa[p] = base + p;
-		alg->pages[1 + c] = { .name = "Routing", .numParams = kParamsPerChannel, .params = pa };
+		alg->pages[1 + c] = makePage("Routing", kParamsPerChannel, pa);
 	}
 
-	alg->paramPages = { .numPages = (uint32_t)npg, .pages = alg->pages };
+	alg->paramPages = { static_cast<uint32_t>(npg), alg->pages };
 	alg->parameters = alg->params;
 	alg->parameterPages = &alg->paramPages;
 
-	alg->dtc = (_advanced_DTC*)ptrs.dtc;
+	alg->dtc = reinterpret_cast<_advanced_DTC*>(ptrs.dtc);
 	alg->dtc->depth = 0.5f;
 	alg->dtc->gain = 1.0f;
 
-	alg->wavetableBuffer = (int16_t*)ptrs.dram;
+	alg->wavetableBuffer = reinterpret_cast<int16_t*>(ptrs.dram);
 	memset(alg->wavetableBuffer, 0, kWavetableBufferSize * sizeof(int16_t));
 
 	alg->wtRequest.table = alg->wavetableBuffer;
@@ -174,7 +209,7 @@ static int parameterUiPrefix(_NT_algorithm*, int p, char* buff) {
 }
 
 static void parameterChanged(_NT_algorithm* self, int p) {
-	_advancedAlgorithm* a = (_advancedAlgorithm*)self;
+	_advancedAlgorithm* a = static_cast<_advancedAlgorithm*>(self);
 
 	switch (p) {
 	case kParamWavetable:
@@ -196,7 +231,7 @@ static void parameterChanged(_NT_algorithm* self, int p) {
 }
 
 static void step(_NT_algorithm* self, float* busFrames, int numFramesBy4) {
-	_advancedAlgorithm* a = (_advancedAlgorithm*)self;
+	_advancedAlgorithm* a = static_cast<_advancedAlgorithm*>(self);
 
 	bool mounted = NT_isSdCardMounted();
 	if (a->cardMounted != mounted) {
@@ -229,7 +264,7 @@ static void step(_NT_algorithm* self, float* busFrames, int numFramesBy4) {
 }
 
 static bool draw(_NT_algorithm* self) {
-	_advancedAlgorithm* a = (_advancedAlgorithm*)self;
+	_advancedAlgorithm* a = static_cast<_advancedAlgorithm*>(self);
 
 	_NT_wavetableInfo info;
 	NT_getWavetableInfo(a->v[kParamWavetable], info);
@@ -240,12 +275,12 @@ static bool draw(_NT_algorithm* self) {
 
 	if (a->wtLoaded && a->wtRequest.usingMipMaps && a->wtRequest.numWaves > 0) {
 		float idx = a->v[kParamWaveIndex] * 0.001f * (a->wtRequest.numWaves - 1);
-		idx = std::min(idx, (float)(a->wtRequest.numWaves - 1) - 0.0001f);
-		int wave = (int)idx;
+		idx = std::min(idx, static_cast<float>(a->wtRequest.numWaves - 1) - 0.0001f);
+		int wave = static_cast<int>(idx);
 		float frac = idx - wave;
 
 		const int16_t* m0 = a->wavetableBuffer + 64 * (a->wtRequest.numWaves + wave);
-		const int16_t* m1 = a->wavetableBuffer + 64 * (a->wtRequest.numWaves + std::min(wave + 1, (int)a->wtRequest.numWaves - 1));
+		const int16_t* m1 = a->wavetableBuffer + 64 * (a->wtRequest.numWaves + std::min(wave + 1, static_cast<int>(a->wtRequest.numWaves) - 1));
 
 		float px = 0, py = 0;
 		for (int i = 0; i < 64; ++i) {
@@ -264,38 +299,41 @@ static bool draw(_NT_algorithm* self) {
 
 // --- Factory ---
 static const _NT_factory factory = {
-	.guid = NT_MULTICHAR('D', 'v', 'A', 'd'),
-	.name = "Advanced Plugin",
-	.description = "Template with wavetable, specs, display",
-	.numSpecifications = ARRAY_SIZE(specifications),
-	.specifications = specifications,
-	.calculateStaticRequirements = NULL,
-	.initialise = NULL,
-	.calculateRequirements = calculateRequirements,
-	.construct = construct,
-	.parameterChanged = parameterChanged,
-	.step = step,
-	.draw = draw,
-	.midiRealtime = NULL,
-	.midiMessage = NULL,
-	.tags = kNT_tagEffect,
-	.hasCustomUi = NULL,
-	.customUi = NULL,
-	.setupUi = NULL,
-	.serialise = NULL,
-	.deserialise = NULL,
-	.midiSysEx = NULL,
-	.parameterUiPrefix = parameterUiPrefix,
+	fourCc('D', 'v', 'A', 'd'),
+	"Advanced Plugin",
+	"Template with wavetable, specs, display",
+	arrayCount(specifications),
+	specifications,
+	nullptr,
+	nullptr,
+	calculateRequirements,
+	construct,
+	parameterChanged,
+	step,
+	draw,
+	nullptr,
+	nullptr,
+	kNT_tagEffect,
+	nullptr,
+	nullptr,
+	nullptr,
+	nullptr,
+	nullptr,
+	nullptr,
+	parameterUiPrefix,
+	nullptr,
 };
 
-uintptr_t pluginEntry(_NT_selector selector, uint32_t data) {
+} // namespace
+
+extern "C" uintptr_t pluginEntry(_NT_selector selector, uint32_t data) {
 	switch (selector) {
 	case kNT_selector_version:
-		return kNT_apiVersion10;
+		return kNT_apiVersionCurrent;
 	case kNT_selector_numFactories:
 		return 1;
 	case kNT_selector_factoryInfo:
-		return (uintptr_t)((data == 0) ? &factory : NULL);
+		return data == 0 ? reinterpret_cast<uintptr_t>(&factory) : 0;
 	}
 	return 0;
 }

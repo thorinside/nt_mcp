@@ -49,7 +49,7 @@ For detailed information:
 **Common patterns**: [examples.md](examples.md) - DSP building blocks and code snippets
 **Quick start guide**: [quick-start.md](quick-start.md) - Step-by-step setup instructions
 **Testing guide**: [testing.md](testing.md) - Test plugins using nt_emu VCV Rack emulator
-**Templates**: Production-ready plugin templates in templates/ directory
+**Templates**: Production-ready plugin templates in templates/ directory, including `release.yaml` for GitHub tag releases
 </reference_guides>
 
 <capabilities>
@@ -60,14 +60,33 @@ For detailed information:
 - MIDI Support: Channel messages, realtime messages, SysEx (v9+)
 - Custom UI: Pots, buttons, encoders, display rendering
 - Build System: ARM Cortex-M7 optimized with .text size analysis
+- Final Polish: Static analysis, const-correctness, ROM/RAM placement, and embedded C++ style review before release
+- GitHub Actions Release Template: tag-triggered `release.yaml` that builds hardware `.o` files and publishes disting NT-ready zip archives
 - Memory Management: SRAM, DRAM, DTC, ITC allocation patterns
 - Size Limits: 64KB plugin limit, optimize after 20KB
 </capabilities>
+
+<final_polish>
+Before considering generated plugin code ready to publish or hand to others, run a final polish pass:
+
+1. Build with the hardware target and the strictest warning level the project supports. Fix warnings instead of suppressing them unless the warning is clearly false-positive and documented.
+2. Run static analysis when tools are available. Prefer `clang-tidy` with the plugin's actual include paths or `compile_commands.json`; also run `cppcheck --enable=warning,style,performance,portability --std=c++17 --suppress=missingIncludeSystem .` for broad embedded C++ hygiene.
+3. Inspect the final `.o` with `arm-none-eabi-size` and, when investigating placement, `arm-none-eabi-nm -S --size-sort` or `arm-none-eabi-objdump -h` so read-only tables are not accidentally consuming scarce RAM.
+4. Do a manual embedded C++ readability pass focused on generated-code tells:
+   - Use immutable lookup tables for display strings: `static char const * const kModeStrings[] = { "Off", "On" };`
+   - Do not add `NULL`/`nullptr` sentinel entries to fixed-size enum string arrays unless the API explicitly requires a terminated list.
+   - Keep enum string tables exactly aligned with enum values; use `static_assert` or a count constant when possible.
+   - Prefer `constexpr`, `static const`, or `static char const * const` for fixed metadata so the compiler can place it in read-only storage.
+   - Avoid dynamic allocation, blocking I/O, logging, formatting, or expensive table construction in audio-rate callbacks.
+   - Check pointer and reference constness: make both the pointee and pointer immutable when neither should change.
+5. Summarize remaining static-analysis findings, if any, and explain why each was left unresolved.
+</final_polish>
 
 <success_criteria>
 Plugin development is successful when:
 
 - Plugin compiles without errors for ARM Cortex-M7
+- Static analysis and final embedded C++ polish pass have been run, with warnings fixed or explicitly justified
 - Audio processing works correctly at full sample rate
 - MIDI handling responds to expected messages
 - Custom UI renders properly on distingNT display

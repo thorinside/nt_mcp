@@ -515,37 +515,64 @@ chmod +x test.sh
 </automated_testing_script>
 
 <ci_cd_integration>
-Example GitHub Actions workflow:
+Recommended GitHub Actions release workflow:
 
 ```yaml
-name: Test Build
+name: Build and Release My Plugin
 
-on: [push, pull_request]
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
 
 jobs:
-  test:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        os: [macos-latest, ubuntu-latest]
+  build-and-release:
+    runs-on: macos-latest
 
     steps:
-    - uses: actions/checkout@v2
-      with:
-        submodules: recursive
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 0
 
-    - name: Build test plugin
-      run: make test
+      - name: Install ARM toolchain
+        run: |
+          brew update
+          brew install --cask gcc-arm-embedded
 
-    - name: Check symbols
-      run: make test check
+      - name: Verify installation
+        run: |
+          arm-none-eabi-g++ --version
 
-    - name: Upload artifact
-      uses: actions/upload-artifact@v2
-      with:
-        name: test-plugin-${{ matrix.os }}
-        path: plugins/*
+      - name: Build plugin
+        run: |
+          make clean
+          make hardware
+
+      - name: Prepare release archive
+        run: |
+          mkdir -p release/programs/plug-ins
+          cp plugins/my_plugin.o release/programs/plug-ins/
+          cd release
+          zip -r ../my_plugin-plugin.zip programs
+          cd ..
+          echo "Created zip contents:"
+          unzip -l my_plugin-plugin.zip
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: my_plugin-plugin.zip
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
+
+This workflow is available as `templates/release.yaml`. Copy it to `.github/workflows/release.yaml`, replace `my_plugin` with the Makefile `PLUGIN_NAME`, and push a `v*` tag to publish the release archive. It intentionally builds the hardware `.o`; keep desktop `make test` checks local or add a separate CI workflow if needed.
 </ci_cd_integration>
 </build_system_integration>
 

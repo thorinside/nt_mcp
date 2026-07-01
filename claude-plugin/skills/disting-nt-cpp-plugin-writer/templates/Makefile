@@ -26,7 +26,7 @@ ifeq ($(TARGET),hardware)
     BUILD_DIR = build
     OUTPUT = $(OUTPUT_DIR)/$(PLUGIN_NAME).o
     OBJECTS = $(patsubst %.cpp, $(BUILD_DIR)/%.o, $(SOURCES))
-    CHECK_CMD = arm-none-eabi-nm $(OUTPUT) | grep ' U '
+    CHECK_CMD = arm-none-eabi-nm $(OUTPUT) | grep ' U ' || true
     SIZE_CMD = arm-none-eabi-size -A $(OUTPUT)
 
 else ifeq ($(TARGET),test)
@@ -88,6 +88,11 @@ test:
 
 both: hardware test
 
+verify:
+	@$(MAKE) TARGET=hardware
+	@$(MAKE) TARGET=test
+	@$(MAKE) check TARGET=hardware
+
 check: $(OUTPUT)
 	@$(CHECK_CMD)
 
@@ -97,4 +102,4 @@ size: $(OUTPUT)
 clean:
 	rm -rf $(BUILD_DIR) $(OUTPUT_DIR)
 
-.PHONY: all hardware test both check size clean
+.PHONY: all hardware test both verify check size clean

@@ -22,6 +22,7 @@ Complete Claude Code skill for developing C++ plugins for the Expert Sleepers di
 - **simple-plugin.cpp** - Basic audio effect with JSON serialization
 - **advanced-plugin.cpp** - Full synthesizer with MIDI, custom UI, filters, delay
 - **Makefile** - Dual-target build system (hardware + desktop testing)
+- **release.yaml** - GitHub Actions release workflow for tagged hardware `.o` builds
 
 **Total**: ~5,000 lines of documentation and production-ready code
 
@@ -86,7 +87,8 @@ disting-nt-cpp-plugin-writer/
 └── templates/
     ├── simple-plugin.cpp # Basic template
     ├── advanced-plugin.cpp # Advanced template
-    └── Makefile          # Build configuration
+    ├── Makefile          # Build configuration
+    └── release.yaml      # GitHub Actions release workflow
 ```
 
 ## Quick Reference
@@ -101,6 +103,7 @@ disting-nt-cpp-plugin-writer/
 6. Implement DSP in `step()` function
 7. **Test first**: `make test` → Load in nt_emu
 8. **Deploy when ready**: `make hardware` → Copy `.o` to SD card
+9. **Release when ready**: copy `templates/release.yaml` to `.github/workflows/release.yaml`, replace `my_plugin`, then push a `v*` tag
 
 ### Essential Patterns
 
