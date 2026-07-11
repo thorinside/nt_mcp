@@ -1,6 +1,7 @@
 # nt-mcp
 
-Disting NT Community RAG MCP Server — semantic search over community plugin code.
+Disting NT community code-search MCP server. It uses a local SQLite FTS5 index
+with BM25 ranking, so searching and rebuilding require no embedding API or API key.
 
 ## Hosted server
 

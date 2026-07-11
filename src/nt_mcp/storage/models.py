@@ -23,7 +23,7 @@ class PluginEntry(BaseModel):
 
 
 class CodeChunk(BaseModel):
-    """A chunk of code ready for embedding."""
+    """A structured chunk of code ready for indexing."""
 
     chunk_id: str
     plugin_id: str
@@ -39,14 +39,14 @@ class CodeChunk(BaseModel):
     start_line: int
     end_line: int
     callbacks_implemented: list[str] = []  # factory callbacks this chunk implements
-    api_calls: list[str] = []             # NT_* extern functions called
-    content_hash: str = ""                 # SHA256 of chunk_type:content for dedup
+    api_calls: list[str] = []  # NT_* extern functions called
+    content_hash: str = ""  # SHA256 of chunk_type:content for dedup
     dsp_techniques: list[str] = []
     pattern_tags: list[str] = []
 
 
 class SearchResult(BaseModel):
-    """A result from vector search."""
+    """A result from ranked full-text search."""
 
     chunk_id: str
     plugin_id: str
@@ -70,7 +70,9 @@ class SearchResult(BaseModel):
     github_link: str
 
     @staticmethod
-    def make_github_link(repo_url: str, file_path: str, start_line: int, end_line: int) -> str:
+    def make_github_link(
+        repo_url: str, file_path: str, start_line: int, end_line: int
+    ) -> str:
         """Build a GitHub permalink."""
         # repo_url like https://github.com/user/repo
         base = repo_url.rstrip("/")

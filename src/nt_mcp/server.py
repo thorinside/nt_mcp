@@ -8,17 +8,15 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, PlainTextResponse, Response
 
 from nt_mcp import web
-from nt_mcp.config import settings
-
-from nt_mcp.storage.vectordb import VectorDB
+from nt_mcp.storage.searchdb import SearchDB
 from nt_mcp.tools.search import search_plugins as _search_plugins
 from nt_mcp.tools.implementation import get_implementation as _get_implementation
 from nt_mcp.tools.patterns import list_patterns as _list_patterns
 
 mcp = FastMCP(
-    "Disting NT Community RAG",
+    "Disting NT Community Code Search",
     instructions=(
-        "Semantic search over Disting NT community plugin code. "
+        "Ranked full-text search over Disting NT community plugin code. "
         "Use search_plugins to find implementations by description, "
         "get_implementation to retrieve full code with context, "
         "and list_patterns to browse common coding patterns."
@@ -27,7 +25,7 @@ mcp = FastMCP(
     transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
 )
 
-_db: VectorDB | None = None
+_db: SearchDB | None = None
 
 
 def _base_url(request: Request) -> str:
@@ -48,17 +46,23 @@ async def landing_page(request: Request) -> HTMLResponse:
 @mcp.custom_route("/install.sh", methods=["GET"], include_in_schema=False)
 async def install_script(request: Request) -> PlainTextResponse:
     """Shell installer for the packaged Claude Code plugin."""
-    return PlainTextResponse(web.install_script(_base_url(request)), media_type="text/x-shellscript")
+    return PlainTextResponse(
+        web.install_script(_base_url(request)), media_type="text/x-shellscript"
+    )
 
 
-@mcp.custom_route("/skills/disting-nt-toolkit.tar.gz", methods=["GET"], include_in_schema=False)
+@mcp.custom_route(
+    "/skills/disting-nt-toolkit.tar.gz", methods=["GET"], include_in_schema=False
+)
 async def plugin_archive(_: Request) -> Response:
     """Downloadable Claude Code plugin bundle."""
     archive = web.build_plugin_archive()
     return Response(
         archive,
         media_type="application/gzip",
-        headers={"Content-Disposition": 'attachment; filename="disting-nt-toolkit.tar.gz"'},
+        headers={
+            "Content-Disposition": 'attachment; filename="disting-nt-toolkit.tar.gz"'
+        },
     )
 
 
@@ -67,23 +71,11 @@ async def health(_: Request) -> PlainTextResponse:
     return PlainTextResponse("ok")
 
 
-def _get_db() -> VectorDB:
+def _get_db() -> SearchDB:
     global _db
     if _db is None:
-        _db = VectorDB()
+        _db = SearchDB()
     return _db
-
-
-def _dimension_mismatch_error(db: VectorDB) -> str | None:
-    """Return an operator-facing error when query embeddings won't match the index."""
-    actual = db.collection_dimension()
-    if actual is None or actual == settings.embedding_dimensions:
-        return None
-    return (
-        f"Index dimension mismatch: collection 'nt_plugins' has dimension {actual}, "
-        f"but EMBEDDING_DIMENSIONS={settings.embedding_dimensions}. "
-        "Re-import a matching OpenAI embedding bundle with: nt-mcp import-index <bundle>"
-    )
 
 
 @mcp.tool()
@@ -96,7 +88,7 @@ def search_plugins(
     dsp_techniques: list[str] | None = None,
     include_full_file: bool = False,
 ) -> list[dict]:
-    """Search community Disting NT plugin code by semantic similarity.
+    """Search community Disting NT plugin code using ranked full-text search.
 
     Returns targeted code chunks (functions, parameter definitions, factory structs).
     Full-file and readme chunks are excluded by default for better result quality.
@@ -116,11 +108,15 @@ def search_plugins(
         return [{"error": "query must be a non-empty string"}]
     top_k = max(1, min(top_k, 50))
     db = _get_db()
-    dimension_error = _dimension_mismatch_error(db)
-    if dimension_error:
-        return [{"error": dimension_error}]
     results = _search_plugins(
-        db, query, top_k, category, language, api_functions, dsp_techniques, include_full_file,
+        db,
+        query,
+        top_k,
+        category,
+        language,
+        api_functions,
+        dsp_techniques,
+        include_full_file,
     )
     return [r.model_dump() for r in results]
 

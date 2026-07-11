@@ -1,10 +1,11 @@
-"""search_plugins tool implementation."""
+"""Ranked full-text search implementation."""
 
 from __future__ import annotations
 
-from nt_mcp.indexing.embedder import embed_query
+import re
+
 from nt_mcp.storage.models import SearchResult
-from nt_mcp.storage.vectordb import VectorDB
+from nt_mcp.storage.searchdb import SearchDB, normalize_search_text
 
 # Chunk-type boost multipliers (applied to raw similarity)
 _CHUNK_TYPE_BOOST = {
@@ -23,7 +24,7 @@ _OFFICIAL_BOOST = 1.15
 
 
 def search_plugins(
-    db: VectorDB,
+    db: SearchDB,
     query: str,
     top_k: int = 5,
     category: str | None = None,
@@ -32,14 +33,36 @@ def search_plugins(
     dsp_techniques: list[str] | None = None,
     include_full_file: bool = False,
 ) -> list[SearchResult]:
-    """Semantic search over indexed plugin code."""
-    embedding = embed_query(query)
+    """Full-text search over indexed plugin code and extracted metadata."""
+    all_terms_query, any_terms_query = _build_match_queries(query)
+    query_limit = top_k * 4
+    raw_results = db.search(
+        all_terms_query,
+        top_k=query_limit,
+        category=category,
+        language=language,
+        api_functions=api_functions,
+        dsp_techniques=dsp_techniques,
+        include_full_file=include_full_file,
+    )
+    # Reward results matching every concept in the request.
+    for result in raw_results:
+        result.similarity_score = min(1.0, result.similarity_score * 1.1 + 0.05)
 
-    # Build ChromaDB where filter
-    where = _build_where_filter(category, language, api_functions, dsp_techniques, include_full_file)
-
-    # Over-fetch 4x for dedup + boost headroom
-    raw_results = db.query(embedding, top_k=top_k * 4, where=where)
+    # Fill sparse all-term result sets with partial matches. Exact/all-term
+    # results retain their score advantage when the two sets are merged.
+    if len(raw_results) < query_limit and any_terms_query != all_terms_query:
+        raw_results.extend(
+            db.search(
+                any_terms_query,
+                top_k=query_limit,
+                category=category,
+                language=language,
+                api_functions=api_functions,
+                dsp_techniques=dsp_techniques,
+                include_full_file=include_full_file,
+            )
+        )
 
     # Dedup by content_hash (keep highest raw similarity)
     deduped = _dedup_results(raw_results)
@@ -52,46 +75,63 @@ def search_plugins(
     return boosted[:top_k]
 
 
-def _build_where_filter(
-    category: str | None,
-    language: str | None,
-    api_functions: list[str] | None,
-    dsp_techniques: list[str] | None,
-    include_full_file: bool,
-) -> dict | None:
-    """Build ChromaDB metadata filter."""
-    conditions = []
+_QUERY_WORD_RE = re.compile(r"[a-z0-9]+")
+_STOP_WORDS = {
+    "a",
+    "an",
+    "and",
+    "code",
+    "example",
+    "examples",
+    "find",
+    "for",
+    "how",
+    "implementation",
+    "implement",
+    "in",
+    "of",
+    "plugin",
+    "show",
+    "the",
+    "to",
+    "using",
+    "with",
+}
+_ALIASES: dict[str, tuple[str, ...]] = {
+    "serialize": ("serialize", "serialise", "serialization", "serialisation"),
+    "serialise": ("serialize", "serialise", "serialization", "serialisation"),
+    "deserialize": ("deserialize", "deserialise", "deserialization", "deserialisation"),
+    "deserialise": ("deserialize", "deserialise", "deserialization", "deserialisation"),
+    "drawing": ("drawing", "draw"),
+    "drawn": ("drawn", "draw"),
+    "clocked": ("clocked", "clock", "tempo", "sync"),
+    "synchronised": ("synchronised", "synchronized", "sync"),
+    "synchronized": ("synchronised", "synchronized", "sync"),
+    "colour": ("colour", "color"),
+    "color": ("colour", "color"),
+}
 
-    if category:
-        conditions.append({"category": category})
-    if language:
-        conditions.append({"language": language})
 
-    # Exclude full_file and readme by default
-    if not include_full_file:
-        conditions.append({"$and": [
-            {"chunk_type": {"$ne": "full_file"}},
-            {"chunk_type": {"$ne": "readme"}},
-        ]})
+def _build_match_queries(query: str) -> tuple[str, str]:
+    """Create safe all-concepts and any-concept FTS5 queries."""
+    normalized = normalize_search_text(query)
+    terms: list[str] = []
+    for term in _QUERY_WORD_RE.findall(normalized):
+        if term not in _STOP_WORDS and term not in terms:
+            terms.append(term)
+    if not terms:
+        terms = _QUERY_WORD_RE.findall(normalized)
+    if not terms:
+        return "", ""
 
-    # Filter by API functions/callbacks using boolean metadata fields
-    if api_functions:
-        or_conditions = []
-        for func in api_functions:
-            or_conditions.append({f"has_cb_{func}": True})
-            or_conditions.append({f"has_api_{func}": True})
-        if or_conditions:
-            conditions.append({"$or": or_conditions})
-
-    if dsp_techniques:
-        for tech in dsp_techniques:
-            conditions.append({f"has_dsp_{tech}": True})
-
-    if not conditions:
-        return None
-    if len(conditions) == 1:
-        return conditions[0]
-    return {"$and": conditions}
+    groups: list[str] = []
+    all_alternatives: list[str] = []
+    for term in terms[:16]:
+        alternatives = tuple(dict.fromkeys(_ALIASES.get(term, (term,))))
+        quoted = [f'"{alternative}"' for alternative in alternatives]
+        groups.append(quoted[0] if len(quoted) == 1 else f"({' OR '.join(quoted)})")
+        all_alternatives.extend(quoted)
+    return " AND ".join(groups), " OR ".join(dict.fromkeys(all_alternatives))
 
 
 def _dedup_results(results: list[SearchResult]) -> list[SearchResult]:

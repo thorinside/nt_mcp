@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from nt_mcp.storage.models import SearchResult
-from nt_mcp.storage.vectordb import VectorDB
+from nt_mcp.storage.searchdb import SearchDB
 
 
 def get_implementation(
-    db: VectorDB,
+    db: SearchDB,
     chunk_id: str,
     context_lines: int = 10,
 ) -> dict | None:

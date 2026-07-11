@@ -126,8 +126,8 @@ LANDING_HTML = r'''<!doctype html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>nt-mcp — Disting NT Community RAG</title>
-  <meta name="description" content="Semantic search over community Expert Sleepers disting NT plugin code, plus Claude Code skills for building C++ plugins and Lua scripts." />
+  <title>nt-mcp — Disting NT Community Code Search</title>
+  <meta name="description" content="Fast full-text search over community Expert Sleepers disting NT plugin code, plus Claude Code skills for building C++ plugins and Lua scripts." />
   <style>
     :root {
       --ink: #10110d;
@@ -241,7 +241,7 @@ LANDING_HTML = r'''<!doctype html>
       <div>
         <div class="kicker">Expert Sleepers disting NT community memory</div>
         <h1>Patch cable for <span>code.</span></h1>
-        <p class="lede">nt-mcp is a hosted Model Context Protocol server that lets Claude search real community Disting NT plugin code by meaning: DSP patterns, callbacks, API calls, Lua scripts, custom UI, MIDI, wavetable work, and more.</p>
+        <p class="lede">nt-mcp is a hosted Model Context Protocol server that lets Claude search real community Disting NT plugin code: DSP patterns, callbacks, API calls, Lua scripts, custom UI, MIDI, wavetable work, and more. Search runs on a local code-aware full-text index with no embedding API.</p>
         <div class="actions">
           <a class="button" href="#install">Install the Claude skills</a>
           <a class="button secondary" href="#mcp">Connect the MCP server</a>
@@ -249,8 +249,8 @@ LANDING_HTML = r'''<!doctype html>
       </div>
       <aside class="module" aria-label="stylized eurorack module">
         <span class="pill">HTTPS / Streamable MCP</span>
-        <h2>Disting NT<br/>Community RAG</h2>
-        <p>Semantic search over indexed community plugins.</p>
+        <h2>Disting NT<br/>Community Search</h2>
+        <p>Fast, ranked full-text search over indexed community plugins.</p>
         <div class="jacks"><div class="socket"></div><div class="socket"></div><div class="socket"></div><div class="socket"></div></div>
         <div class="meter"></div>
         <div class="screen" aria-label="server capabilities">

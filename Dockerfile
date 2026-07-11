@@ -2,7 +2,6 @@ FROM python:3.12-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     git \
-    build-essential \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -13,7 +12,7 @@ COPY claude-plugin/ claude-plugin/
 COPY entrypoint.sh /entrypoint.sh
 RUN pip install --no-cache-dir . && chmod +x /entrypoint.sh
 
-ENV CHROMADB_PATH=/data/chromadb
+ENV SEARCH_DB_PATH=/data/search.db
 
 EXPOSE 8080
 

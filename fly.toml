@@ -9,8 +9,7 @@ primary_region = "sjc"
   min_machines_running = 0
 
 [env]
-  EMBEDDING_MODEL = "text-embedding-3-small"
-  EMBEDDING_DIMENSIONS = "1536"
+  SEARCH_DB_PATH = "/data/search.db"
 
 [mounts]
   source = "chromadb_data"

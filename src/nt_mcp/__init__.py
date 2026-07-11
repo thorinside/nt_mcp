@@ -1,1 +1,1 @@
-"""Disting NT Community RAG MCP Server."""
+"""Disting NT Community Code Search MCP Server."""

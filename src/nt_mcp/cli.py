@@ -22,7 +22,7 @@ DEFAULT_BUNDLE = "index-bundle.json.gz"
 @click.group()
 @click.option("--verbose", "-v", is_flag=True, help="Enable debug logging")
 def cli(verbose: bool) -> None:
-    """Disting NT Community RAG MCP Server."""
+    """Disting NT Community Code Search MCP Server."""
     level = logging.DEBUG if verbose else logging.INFO
     logging.basicConfig(
         level=level,
@@ -34,11 +34,15 @@ def cli(verbose: bool) -> None:
 @cli.command()
 @click.option("--host", default=None, help="Host to bind to")
 @click.option("--port", default=None, type=int, help="Port to bind to")
-@click.option("--transport", default="streamable-http", type=click.Choice(["streamable-http", "sse", "stdio"]))
+@click.option(
+    "--transport",
+    default="streamable-http",
+    type=click.Choice(["streamable-http", "sse", "stdio"]),
+)
 def serve(host: str | None, port: int | None, transport: str) -> None:
     """Start the MCP server."""
     from nt_mcp.config import settings
-    from nt_mcp.server import _get_db, mcp
+    from nt_mcp.server import mcp
 
     h = host if host is not None else settings.host
     p = port if port is not None else settings.port
@@ -46,27 +50,24 @@ def serve(host: str | None, port: int | None, transport: str) -> None:
     mcp.settings.host = h
     mcp.settings.port = p
 
-    db = _get_db()
-    actual = db.collection_dimension()
-    if actual is not None and actual != settings.embedding_dimensions:
-        click.echo(
-            f"Warning: Collection 'nt_plugins' has dimension {actual}, but "
-            f"EMBEDDING_DIMENSIONS={settings.embedding_dimensions}. "
-            "Semantic search will return an error until you recover with: "
-            "nt-mcp import-index <bundle>",
-            err=True,
-        )
-
     mcp.run(transport=transport)
 
 
 @cli.command("rebuild-index")
 @click.option("--gallery-url", default=None, help="Override gallery URL")
 @click.option("--no-cleanup", is_flag=True, help="Keep cloned repos after indexing")
-@click.option("--export", "export_path", default=None, is_flag=False, flag_value=DEFAULT_BUNDLE,
-              help=f"Export bundle after rebuild (default: {DEFAULT_BUNDLE})")
-def rebuild_index(gallery_url: str | None, no_cleanup: bool, export_path: str | None) -> None:
-    """Rebuild the vector index from scratch."""
+@click.option(
+    "--export",
+    "export_path",
+    default=None,
+    is_flag=False,
+    flag_value=DEFAULT_BUNDLE,
+    help=f"Export bundle after rebuild (default: {DEFAULT_BUNDLE})",
+)
+def rebuild_index(
+    gallery_url: str | None, no_cleanup: bool, export_path: str | None
+) -> None:
+    """Rebuild the full-text index from scratch."""
     from nt_mcp.indexing.pipeline import rebuild_index as _rebuild
 
     stats = asyncio.run(_rebuild(gallery_url=gallery_url, cleanup=not no_cleanup))
@@ -78,24 +79,29 @@ def rebuild_index(gallery_url: str | None, no_cleanup: bool, export_path: str | 
     _print_stats_tables(stats)
 
     if export_path:
-        from nt_mcp.storage.vectordb import VectorDB
-        db = VectorDB()
+        from nt_mcp.storage.searchdb import SearchDB
+
+        db = SearchDB()
         output = Path(export_path)
         count = db.export_index(output)
         size_mb = output.stat().st_size / (1024 * 1024)
-        console.print(f"\n[bold green]Exported {count} chunks to {output} ({size_mb:.1f} MB)[/]")
+        console.print(
+            f"\n[bold green]Exported {count} chunks to {output} ({size_mb:.1f} MB)[/]"
+        )
 
 
 @cli.command("index-status")
 def index_status() -> None:
     """Show current index statistics."""
-    from nt_mcp.storage.vectordb import VectorDB
+    from nt_mcp.storage.searchdb import SearchDB
 
-    db = VectorDB()
+    db = SearchDB()
     stats = db.stats()
 
     if stats["total_chunks"] == 0:
-        console.print("[yellow]Index is empty. Run 'nt-mcp rebuild-index' to populate.[/]")
+        console.print(
+            "[yellow]Index is empty. Run 'nt-mcp rebuild-index' to populate.[/]"
+        )
         return
 
     console.print(f"[bold]Total chunks:[/] {stats['total_chunks']}")
@@ -109,13 +115,21 @@ def index_status() -> None:
 @click.option("--language", "-l", default=None, help="Filter: cpp or lua")
 @click.option("--category", "-c", default=None, help="Filter by category")
 @click.option("--json-output", "-j", is_flag=True, help="Output as JSON")
-def search(query: str, top_k: int, language: str | None, category: str | None, json_output: bool) -> None:
+def search(
+    query: str,
+    top_k: int,
+    language: str | None,
+    category: str | None,
+    json_output: bool,
+) -> None:
     """Search the plugin index."""
-    from nt_mcp.storage.vectordb import VectorDB
+    from nt_mcp.storage.searchdb import SearchDB
     from nt_mcp.tools.search import search_plugins
 
-    db = VectorDB()
-    results = search_plugins(db, query, top_k=top_k, language=language, category=category)
+    db = SearchDB()
+    results = search_plugins(
+        db, query, top_k=top_k, language=language, category=category
+    )
 
     if json_output:
         console.print(json.dumps([r.model_dump() for r in results], indent=2))
@@ -126,8 +140,10 @@ def search(query: str, top_k: int, language: str | None, category: str | None, j
         return
 
     for i, r in enumerate(results, 1):
-        console.print(f"\n[bold cyan]#{i}[/] [bold]{r.plugin_name}[/] by {r.author} "
-                      f"({r.language}) — score: {r.similarity_score:.3f}")
+        console.print(
+            f"\n[bold cyan]#{i}[/] [bold]{r.plugin_name}[/] by {r.author} "
+            f"({r.language}) — score: {r.similarity_score:.3f}"
+        )
         console.print(f"   {r.chunk_type} | {r.file_path}:{r.start_line}-{r.end_line}")
         console.print(f"   {r.github_link}")
         # Show first few lines of content
@@ -135,7 +151,9 @@ def search(query: str, top_k: int, language: str | None, category: str | None, j
         for line in lines:
             console.print(f"   [dim]{line}[/]")
         if len(r.content.split("\n")) > 8:
-            console.print(f"   [dim]... ({len(r.content.split(chr(10)))} lines total)[/]")
+            console.print(
+                f"   [dim]... ({len(r.content.split(chr(10)))} lines total)[/]"
+            )
 
 
 @cli.command("export-index")
@@ -143,12 +161,12 @@ def search(query: str, top_k: int, language: str | None, category: str | None, j
 def export_index(output: str) -> None:
     """Export the local index to a gzipped bundle for deployment.
 
-    Produces a single file containing all chunks, embeddings, and metadata.
+    Produces a single file containing all chunks and metadata.
     Upload this to your server and import with 'nt-mcp import-index'.
     """
-    from nt_mcp.storage.vectordb import VectorDB
+    from nt_mcp.storage.searchdb import SearchDB
 
-    db = VectorDB()
+    db = SearchDB()
     output_path = Path(output)
 
     try:
@@ -158,7 +176,9 @@ def export_index(output: str) -> None:
         raise SystemExit(1)
 
     size_mb = output_path.stat().st_size / (1024 * 1024)
-    console.print(f"[bold green]Exported {count} chunks to {output_path} ({size_mb:.1f} MB)[/]")
+    console.print(
+        f"[bold green]Exported {count} chunks to {output_path} ({size_mb:.1f} MB)[/]"
+    )
 
 
 @cli.command("import-index")
@@ -168,14 +188,14 @@ def import_index(input_file: str) -> None:
 
     Use this on the server to load an index built locally with 'nt-mcp export-index'.
     """
-    from nt_mcp.storage.vectordb import VectorDB
+    from nt_mcp.storage.searchdb import SearchDB
 
     input_path = Path(input_file)
     if not input_path.exists():
         console.print(f"[red]Error:[/] File not found: {input_path}")
         raise SystemExit(1)
 
-    db = VectorDB()
+    db = SearchDB()
 
     try:
         count = db.import_index(input_path)
@@ -191,8 +211,17 @@ def import_index(input_file: str) -> None:
 
 @cli.command("deploy-index")
 @click.option("--app", "-a", required=True, help="Fly.io app name")
-@click.option("--bundle", "-b", default=DEFAULT_BUNDLE, help=f"Bundle file to deploy (default: {DEFAULT_BUNDLE})")
-@click.option("--remote-dir", default="/data", help="Remote directory on fly.io volume (default: /data)")
+@click.option(
+    "--bundle",
+    "-b",
+    default=DEFAULT_BUNDLE,
+    help=f"Bundle file to deploy (default: {DEFAULT_BUNDLE})",
+)
+@click.option(
+    "--remote-dir",
+    default="/data",
+    help="Remote directory on fly.io volume (default: /data)",
+)
 def deploy_index(app: str, bundle: str, remote_dir: str) -> None:
     """Deploy a local index bundle to a fly.io app.
 
@@ -211,14 +240,18 @@ def deploy_index(app: str, bundle: str, remote_dir: str) -> None:
 
     # Check fly CLI is available
     if not shutil.which("fly"):
-        console.print("[red]Error:[/] 'fly' CLI not found. Install it: https://fly.io/docs/flyctl/install/")
+        console.print(
+            "[red]Error:[/] 'fly' CLI not found. Install it: https://fly.io/docs/flyctl/install/"
+        )
         raise SystemExit(1)
 
     size_mb = bundle_path.stat().st_size / (1024 * 1024)
     remote_bundle = f"{remote_dir}/{bundle_path.name}"
 
     # Step 1: Upload bundle via fly ssh sftp
-    console.print(f"Uploading {bundle_path.name} ({size_mb:.1f} MB) to {app}:{remote_bundle} ...")
+    console.print(
+        f"Uploading {bundle_path.name} ({size_mb:.1f} MB) to {app}:{remote_bundle} ..."
+    )
     result = subprocess.run(
         ["fly", "ssh", "sftp", "shell", "-a", app],
         input=f"put {bundle_path} {remote_bundle}\n".encode(),
@@ -232,8 +265,15 @@ def deploy_index(app: str, bundle: str, remote_dir: str) -> None:
     # Step 2: Import on the remote server
     console.print("Importing index on remote server...")
     result = subprocess.run(
-        ["fly", "ssh", "console", "-a", app, "-C",
-         f"sh -c 'nt-mcp import-index {remote_bundle} && rm {remote_bundle}'"],
+        [
+            "fly",
+            "ssh",
+            "console",
+            "-a",
+            app,
+            "-C",
+            f"sh -c 'nt-mcp import-index {remote_bundle} && rm {remote_bundle}'",
+        ],
         capture_output=True,
         text=True,
     )
@@ -253,14 +293,25 @@ def deploy_index(app: str, bundle: str, remote_dir: str) -> None:
 @click.option("--app", "-a", required=True, help="Fly.io app name")
 @click.option("--gallery-url", default=None, help="Override gallery URL")
 @click.option("--no-cleanup", is_flag=True, help="Keep cloned repos after indexing")
-@click.option("--bundle", "-b", default=DEFAULT_BUNDLE, help=f"Bundle file path (default: {DEFAULT_BUNDLE})")
-@click.option("--remote-dir", default="/data", help="Remote directory on fly.io volume (default: /data)")
-def publish_index(app: str, gallery_url: str | None, no_cleanup: bool, bundle: str, remote_dir: str) -> None:
+@click.option(
+    "--bundle",
+    "-b",
+    default=DEFAULT_BUNDLE,
+    help=f"Bundle file path (default: {DEFAULT_BUNDLE})",
+)
+@click.option(
+    "--remote-dir",
+    default="/data",
+    help="Remote directory on fly.io volume (default: /data)",
+)
+def publish_index(
+    app: str, gallery_url: str | None, no_cleanup: bool, bundle: str, remote_dir: str
+) -> None:
     """Rebuild, export, and deploy index to fly.io in one step.
 
     \b
     Does everything:
-      1. Rebuilds the local index (fetch gallery → clone → chunk → embed → store)
+      1. Rebuilds the local index (fetch gallery → clone → chunk → store)
       2. Exports to a bundle file
       3. Uploads to fly.io and imports on the remote server
 
@@ -269,16 +320,18 @@ def publish_index(app: str, gallery_url: str | None, no_cleanup: bool, bundle: s
       nt-mcp publish-index --app myapp
     """
     from nt_mcp.indexing.pipeline import rebuild_index as _rebuild
-    from nt_mcp.storage.vectordb import VectorDB
+    from nt_mcp.storage.searchdb import SearchDB
 
     # Step 1: Rebuild
     console.print("[bold]Step 1/3: Rebuilding index...[/]")
     stats = asyncio.run(_rebuild(gallery_url=gallery_url, cleanup=not no_cleanup))
-    console.print(f"[green]Rebuilt: {stats.get('total_chunks', 0)} chunks from {stats.get('num_plugins', 0)} plugins[/]")
+    console.print(
+        f"[green]Rebuilt: {stats.get('total_chunks', 0)} chunks from {stats.get('num_plugins', 0)} plugins[/]"
+    )
 
     # Step 2: Export
-    console.print(f"\n[bold]Step 2/3: Exporting bundle...[/]")
-    db = VectorDB()
+    console.print("\n[bold]Step 2/3: Exporting bundle...[/]")
+    db = SearchDB()
     bundle_path = Path(bundle)
     count = db.export_index(bundle_path)
     size_mb = bundle_path.stat().st_size / (1024 * 1024)
@@ -287,8 +340,12 @@ def publish_index(app: str, gallery_url: str | None, no_cleanup: bool, bundle: s
     # Step 3: Deploy
     console.print(f"\n[bold]Step 3/3: Deploying to {app}...[/]")
     if not shutil.which("fly"):
-        console.print("[red]Error:[/] 'fly' CLI not found. Install it: https://fly.io/docs/flyctl/install/")
-        console.print(f"Bundle saved at {bundle_path} — you can deploy manually later with:")
+        console.print(
+            "[red]Error:[/] 'fly' CLI not found. Install it: https://fly.io/docs/flyctl/install/"
+        )
+        console.print(
+            f"Bundle saved at {bundle_path} — you can deploy manually later with:"
+        )
         console.print(f"  nt-mcp deploy-index --app {app}")
         raise SystemExit(1)
 
@@ -308,8 +365,15 @@ def publish_index(app: str, gallery_url: str | None, no_cleanup: bool, bundle: s
 
     console.print("  Importing on remote server...")
     result = subprocess.run(
-        ["fly", "ssh", "console", "-a", app, "-C",
-         f"sh -c 'nt-mcp import-index {remote_bundle} && rm {remote_bundle}'"],
+        [
+            "fly",
+            "ssh",
+            "console",
+            "-a",
+            app,
+            "-C",
+            f"sh -c 'nt-mcp import-index {remote_bundle} && rm {remote_bundle}'",
+        ],
         capture_output=True,
         text=True,
     )

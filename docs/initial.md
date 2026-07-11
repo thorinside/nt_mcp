@@ -1,4 +1,7 @@
-# Disting NT Community RAG MCP Server Specification
+# Disting NT Community RAG MCP Server Specification (superseded)
+
+> Historical design document. The production service now uses a local SQLite
+> FTS5/BM25 index and has no embedding or OpenAI API dependency.
 
 ## Overview
 
@@ -205,4 +208,3 @@ nt_add({
 **Version**: 0.1  
 **Author**: Neal Sanche / Thorinside  
 **Date**: March 9, 2026
-
