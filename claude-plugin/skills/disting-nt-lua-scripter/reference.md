@@ -2,6 +2,7 @@
 Disting NT Lua Scripting Manual v1.17 — Complete API Reference
 
 Source: Expert Sleepers Disting NT Lua scripting manual v1.17
+Bus architecture cross-check: Expert Sleepers Disting NT user manual v1.17
 Last Updated: 2026-07-12
 Lua Version: 5.4.6
 </objective>
@@ -94,7 +95,13 @@ return {
 }
 ```
 
-Input/Output Ranges: 0-28 busses, as documented by the v1.17 Lua manual.
+Input/Output Ranges: 0-64 buses. Current hardware has 64 logical buses: 12
+input, 8 output, and 44 aux. Bus-indexed APIs therefore use indices 0-63.
+
+Important documentation discrepancy: the v1.17 Lua scripting booklet still
+says 0-28 in this section. That sentence is stale relative to the current
+firmware architecture documented in the v1.17 user manual. Do not reduce
+current scripts or emulators to 28 buses based on that sentence.
 </init_callback>
 
 <step_callback>
@@ -878,7 +885,8 @@ print("Cycles:", elapsed)
 1. Single Lua Instance: All scripts share global Lua state
 2. Step Rate: Fixed at 1ms (1000Hz) in current firmware
 3. Draw Rate: Fixed at 30fps in current firmware
-4. Bus Count: Lua scripts may declare 0-28 inputs and outputs in the v1.17 manual
+4. Bus Count: 64 logical buses; scripts may declare 0-64 inputs and outputs,
+   and bus-indexed APIs use 0-63
 5. Display Only in draw(): Drawing functions only work inside draw() callback
 6. Parameter Indexing: Two systems (script-relative and system-absolute) - use parameterOffset
 </limitations_and_notes>
@@ -898,6 +906,8 @@ check behavior as well as function presence:
 7. Standalone UI callbacks do not receive `self`; algorithm callbacks do.
 8. `getCpuCycleCount` behaves as a wrapping 32-bit 600MHz counter.
 9. Both table and variadic byte forms of I2C commands/getters work.
+10. Script I/O counts accept values through 64 and bus-indexed functions accept
+    indices through 63; do not regress to the Lua booklet's stale 28-bus text.
 </compatibility_checks>
 
 <version_history>
@@ -922,6 +932,7 @@ v1.8:
 
 <references>
 - Official Manual: [Disting NT Lua Scripting v1.17 PDF](https://www.expert-sleepers.co.uk/downloads/manuals/disting_NT_lua_scripting_1.17.pdf)
+- Hardware Architecture: [Disting NT User Manual v1.17 PDF](https://www.expert-sleepers.co.uk/downloads/manuals/disting_NT_user_manual_1.17.pdf)
 - GitHub Repository: https://github.com/expertsleepersltd/distingNT/
 - Lua Examples: `/programs/lua/` on module
 - Lua Documentation: https://www.lua.org/manual/5.4/

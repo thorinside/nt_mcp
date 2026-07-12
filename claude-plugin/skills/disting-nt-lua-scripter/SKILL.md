@@ -7,6 +7,11 @@ description: Writes Lua 5.4.6 scripts for the Disting NT Eurorack module to proc
 Writes Lua 5.4.6 scripts for the Expert Sleepers Disting NT Eurorack module. Scripts process CV, gates, and triggers at 1000Hz control resolution, support MIDI I/O, custom 256x64 display rendering at 30fps, and state serialization to presets.
 
 Disting NT Lua scripts run at control resolution (not audio rate). The `step` function executes at 1000Hz, `gate` and `trigger` functions respond to input events, and the `draw` function renders at 30fps.
+
+Current hardware has 64 logical buses: 12 input, 8 output, and 44 aux.
+Permit Lua scripts to declare up to 64 inputs/outputs and use bus indices 0-63.
+The v1.17 Lua booklet's older 0-28 wording is stale; use the v1.17 user
+manual's signal-flow architecture as the current truth surface.
 </objective>
 
 <quick_start>
