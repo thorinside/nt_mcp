@@ -135,7 +135,11 @@ return {
     -- Colour: 0 (off) to 15 (fully lit)
 
     -- Example: Draw some text
-    drawText(10, 30, "My Custom Display!", 15)
+    drawText(128, 30, "My Custom Display!", 15, "centre")
+
+    -- Text y coordinates specify the baseline. Shade defaults to 15 and
+    -- alignment defaults to left; other documented anchors are "centre" and
+    -- "right".
 
     -- Example: Accessing parameters for display
     -- Remember self.parameterOffset when using global parameter functions!

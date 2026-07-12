@@ -43,12 +43,19 @@ All scripts must return a table with:
 - `step(self, dt, inputs)` function that returns output voltages
 
 Optional callbacks: `trigger`, `gate`, `draw`, `ui`, `serialise`, `midiMessage`
+
+Critical callback distinction:
+- Lua Script algorithm and custom-algorithm UI callbacks receive `self` first.
+- Standalone UI scripts use callbacks without `self`; their `init()` returns
+  `true` on success or an error string, and event handlers receive only the
+  documented event value.
 </quick_start>
 
 <reference_guides>
-**Complete API reference**: [reference.md](reference.md) - Callbacks, parameters, drawing API, MIDI, serialization, best practices (878 lines)
-**Working examples**: [examples.md](examples.md) - LFO, ADSR, shift register, bouncy ball implementations (531 lines)
-**Starter template**: [templates/template.lua](templates/template.lua) - Annotated template with all optional callbacks (226 lines)
+**Complete API reference**: [reference.md](reference.md) - Firmware v1.17 callbacks, parameters, drawing API, discovery, MIDI/I2C, serialization, and compatibility checks
+**Working examples**: [examples.md](examples.md) - LFO, ADSR, shift register, and bouncy ball implementations
+**Algorithm template**: [templates/template.lua](templates/template.lua) - Annotated Lua Script algorithm template
+**Standalone UI template**: [templates/ui-script.lua](templates/ui-script.lua) - Correct no-`self` UI script signatures
 </reference_guides>
 
 <success_criteria>
@@ -60,4 +67,8 @@ Script successfully:
 - Serializes state correctly if serialise() implemented
 - Uses pre-allocated tables to avoid garbage collection during step()
 - Handles MIDI messages correctly if midiMessage() implemented
+- Preserves unchanged outputs when returning sparse output tables
+- Uses integer coordinates for integer drawing primitives and floating-point
+  coordinates only for `drawSmoothLine`/`drawSmoothCircle`
+- Uses the correct callback signature for algorithm versus standalone UI scripts
 </success_criteria>

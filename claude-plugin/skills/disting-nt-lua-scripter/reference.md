@@ -1,8 +1,8 @@
 <objective>
-Disting NT Lua Scripting Manual v1.15 — Complete API Reference
+Disting NT Lua Scripting Manual v1.17 — Complete API Reference
 
-Source: Expert Sleepers Disting NT Lua scripting manual v1.15
-Last Updated: 2026-03-04
+Source: Expert Sleepers Disting NT Lua scripting manual v1.17
+Last Updated: 2026-07-12
 Lua Version: 5.4.6
 </objective>
 
@@ -94,7 +94,7 @@ return {
 }
 ```
 
-Input/Output Ranges: 0-64 (28 main + 8 original aux + 28 new aux in v1.15 = 64 total busses)
+Input/Output Ranges: 0-28 busses, as documented by the v1.17 Lua manual.
 </init_callback>
 
 <step_callback>
@@ -289,7 +289,7 @@ Integer parameters:
 
 Example:
 ```lua
-{ "Attack", 500, 300000, 25000, kMilliseconds }
+{ "Attack", 500, 300000, 25000, kMs }
 ```
 
 Units:
@@ -367,10 +367,17 @@ Parameter Indexing:
 drawLine(x1, y1, x2, y2, color)               -- Integer coordinates
 drawSmoothLine(x1, y1, x2, y2, color)        -- Float coordinates, antialiased
 drawBox(x1, y1, x2, y2, color)               -- Unfilled rectangle
+drawSmoothBox(x1, y1, x2, y2, color)         -- Float coordinates, unfilled
 drawRectangle(x1, y1, x2, y2, color)         -- Filled rectangle
 drawCircle(centerX, centerY, radius, color)   -- Integer coordinates
 drawSmoothCircle(centerX, centerY, radius, color)  -- Float, antialiased
 ```
+
+`drawLine`, `drawBox`, `drawRectangle`, and `drawCircle` convert coordinates
+to integers before drawing. Use the `drawSmooth*` variants when fractional
+coordinates are intentional. `drawSmoothBox` appears in the v1.17 manual's
+global-function listing and official examples, though it is omitted from the
+alphabetical function documentation.
 </lines_and_shapes>
 
 <text_drawing>
@@ -404,6 +411,14 @@ findAlgorithm("Algorithm Name")               -- Returns algorithm index(es)
 getAlgorithmCount()                           -- Returns number of algorithms
 getAlgorithmName(algIndex)                    -- Returns algorithm name
 getCurrentAlgorithm()                         -- Returns current algorithm index
+```
+
+`findAlgorithm` and `findParameter` return one Lua return value per match, not
+a table. Assign one result normally, or capture multiple results explicitly:
+
+```lua
+local first, second = findAlgorithm("LFO")
+local speed1, speed2 = findParameter(first, "Speed")
 ```
 </algorithm_functions>
 
@@ -523,6 +538,42 @@ setupUi = function(self)
 end
 ```
 </ui_customization>
+
+<standalone_ui_scripts>
+Standalone UI scripts are not Lua Script algorithms. Their callbacks do not
+receive `self`.
+
+```lua
+return {
+    name = "Preset control",
+
+    init = function()
+        -- Return true on success or a string explaining why loading failed.
+        return true
+    end,
+
+    pot3Turn = function(value)
+        -- value is in [0.0, 1.0]
+    end,
+
+    encoder1Turn = function(direction)
+        -- direction is +1 or -1
+    end,
+
+    button2Push = function()
+        exit()
+    end,
+
+    draw = function()
+        -- Standalone UI scripts own the whole display.
+    end
+}
+```
+
+Do not copy algorithm callback signatures such as `function(self, value)` into
+a standalone UI script; the event value would be shifted into the wrong
+argument.
+</standalone_ui_scripts>
 
 <midi_support>
 <sending_midi>
@@ -810,8 +861,8 @@ end
 local startCycles = getCpuCycleCount()
 -- ... code to profile ...
 local endCycles = getCpuCycleCount()
-local elapsed = endCycles - startCycles
-debugPrint("Cycles:", elapsed)
+local elapsed = (endCycles - startCycles) & 0xffffffff
+print("Cycles:", elapsed)
 ```
 </cpu_profiling>
 
@@ -827,26 +878,53 @@ debugPrint("Cycles:", elapsed)
 1. Single Lua Instance: All scripts share global Lua state
 2. Step Rate: Fixed at 1ms (1000Hz) in current firmware
 3. Draw Rate: Fixed at 30fps in current firmware
-4. Bus Count: Maximum 64 busses (28 main + 8 original aux + 28 new aux added in v1.15)
+4. Bus Count: Lua scripts may declare 0-28 inputs and outputs in the v1.17 manual
 5. Display Only in draw(): Drawing functions only work inside draw() callback
 6. Parameter Indexing: Two systems (script-relative and system-absolute) - use parameterOffset
 </limitations_and_notes>
 
-<version_history>
-v1.15 Changes from v1.10:
-- Added `getFirmwareVersion()` function
-- Added `sendI2CCommand()` function for I2C communication
-- Added `sendI2CGetter()` function for I2C reads
+<compatibility_checks>
+When validating a hardware emulator or host implementation against this API,
+check behavior as well as function presence:
 
-v1.10 Changes from v1.7:
-- Added `drawCircle()` and `drawSmoothCircle()` functions
+1. `step(self, dt, inputs)` runs at 1kHz with `dt` approximately `0.001`.
+2. `draw(self)` runs at 30fps.
+3. Sparse output tables update only the populated output indices.
+4. `setParameter` and `setParameterNormalized` update the read-only
+   `self.parameters` view; their optional `focus` argument defaults to true.
+5. Text y coordinates are baselines; omitted shade is 15 and omitted alignment
+   is left. Supported anchors are `"centre"` and `"right"`.
+6. Integer primitives quantize coordinates; smooth primitives preserve floats.
+7. Standalone UI callbacks do not receive `self`; algorithm callbacks do.
+8. `getCpuCycleCount` behaves as a wrapping 32-bit 600MHz counter.
+9. Both table and variadic byte forms of I2C commands/getters work.
+</compatibility_checks>
+
+<version_history>
+v1.17 manual:
+- Current verified reference baseline; Lua API surface is unchanged from v1.16.
+
+v1.13:
+- Added `getFirmwareVersion()`.
+
+v1.11:
+- Added Lua I2C commands and getters.
+
+v1.10:
+- Added algorithm/parameter discovery, display modes, text alignment, and
+  `self.algorithmIndex`.
+
+v1.8:
+- Added `drawCircle()` and `drawSmoothCircle()`.
+- Added the optional `focus` argument to `setParameter()` and
+  `setParameterNormalized()`.
 </version_history>
 
 <references>
-- Official Manual: [Disting NT Lua Scripting v1.15 PDF](https://www.expert-sleepers.co.uk/downloads/manuals/disting_NT_lua_scripting_1.15.pdf)
+- Official Manual: [Disting NT Lua Scripting v1.17 PDF](https://www.expert-sleepers.co.uk/downloads/manuals/disting_NT_lua_scripting_1.17.pdf)
 - GitHub Repository: https://github.com/expertsleepersltd/distingNT/
 - Lua Examples: `/programs/lua/` on module
 - Lua Documentation: https://www.lua.org/manual/5.4/
 
-This reference is optimized for LLM use when writing Disting NT Lua scripts. All information is factually accurate as of manual version 1.15.
+This reference is optimized for LLM use when writing Disting NT Lua scripts. All information is verified against manual version 1.17.
 </references>

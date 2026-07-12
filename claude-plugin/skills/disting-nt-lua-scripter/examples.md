@@ -113,7 +113,7 @@ local function calculateEnvelope(dt, attack, decay, sustain, release)
             envelope = sustain
             timeInPhase = 0
             startLevel = sustain
-            phase = DECAY
+            phase = SUSTAIN
         end
 
     elseif phase == SUSTAIN then
@@ -153,9 +153,9 @@ return {
             outputs = {kLinear},
             inputNames = {"Gate"},
             outputNames = {"Envelope"},
-            parameters = {{"Attack", 500, 300000, 25000, kMilliseconds, kBy100},
-                          {"Decay", 500, 300000, 10000, kMilliseconds, kBy100}, {"Sustain", 0, 100, 70, kPercent},
-                          {"Release", 500, 300000, 50000, kMilliseconds, kBy100}, {"Mode", {"Linear", "Exponential"}, 1}}
+            parameters = {{"Attack", 500, 300000, 25000, kMs, kBy100},
+                          {"Decay", 500, 300000, 10000, kMs, kBy100}, {"Sustain", 0, 100, 70, kPercent},
+                          {"Release", 500, 300000, 50000, kMs, kBy100}, {"Mode", {"Linear", "Exponential"}, 1}}
         }
     end,
 
@@ -332,7 +332,7 @@ return {
     end,
 
     draw = function(self)
-        drawTinyText(10, 10, "Shift Register")
+        drawTinyText(128, 10, "Shift Register", 15, "centre")
         -- Display gate status at the top-left corner
         drawTinyText(225, 34, gateHigh and "GATE" or "")
 
@@ -579,12 +579,13 @@ All examples demonstrate:
 3. Proper callback usage (gate, trigger, step)
 4. Custom visualization patterns
 5. Parameter configuration with units and scaling
+6. Text shade and `"centre"`/`"right"` alignment anchors
 
 Best practices shown:
 - Use `self` table for state
 - Pre-allocate output tables outside callbacks
 - Use hardware gate/trigger detection when possible
 - Cache frequently used values
-- Draw only when values change
+- Cache derived display strings and geometry when source values change
 - Use sparse output updates when applicable
 </common_techniques_summary>
