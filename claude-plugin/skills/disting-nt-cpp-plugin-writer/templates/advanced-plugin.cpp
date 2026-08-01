@@ -1,7 +1,7 @@
 /*
  * Advanced distingNT Plugin Template
  * Features: Specifications, Wavetable, Custom UI, MIDI, Display
- * GUID: [Dev][Plug] e.g., ThRb = Thorinside Rainbow
+ * GUID must contain a capital; optional namespace example: ThRb for a thorinside algorithm
  */
 
 #include <distingnt/api.h>

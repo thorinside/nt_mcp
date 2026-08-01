@@ -12,6 +12,7 @@ def test_landing_mentions_mcp_endpoint() -> None:
     html = landing_html("https://example.test")
     assert "https://example.test/mcp" in html
     assert "disting-nt-toolkit" in html
+    assert "npx skills add thorinside/nt_mcp --skill disting-nt-cpp-plugin-writer" in html
 
 
 def test_install_script_uses_base_url() -> None:
@@ -31,5 +32,8 @@ def test_plugin_archive_contains_manifest_and_skills() -> None:
     assert "disting-nt-toolkit/.claude-plugin/plugin.json" in names
     assert "disting-nt-toolkit/.mcp.json" in names
     assert "disting-nt-toolkit/skills/disting-nt-cpp-plugin-writer/SKILL.md" in names
+    assert "disting-nt-toolkit/skills/disting-nt-cpp-plugin-writer/production-workflow.md" in names
+    assert "disting-nt-toolkit/skills/disting-nt-cpp-plugin-writer/polyphonic-cv-gate.md" in names
+    assert "disting-nt-toolkit/skills/disting-nt-cpp-plugin-writer/templates/release.yaml" in names
     assert "disting-nt-toolkit/skills/disting-nt-lua-scripter/SKILL.md" in names
     assert "disting-nt-toolkit/commands/disting-plugin.md" in names

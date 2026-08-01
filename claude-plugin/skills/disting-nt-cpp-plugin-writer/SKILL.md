@@ -1,96 +1,108 @@
 ---
 name: disting-nt-cpp-plugin-writer
-description: Develops C++ plugins for Expert Sleepers distingNT Eurorack module with API v13 support, templates, DSP patterns, MIDI handling, wavetable access, and custom UI. Use when working with distingNT, Eurorack plugins, ARM Cortex-M7 development, or when user mentions distingNT or Expert Sleepers.
+description: Build and maintain Expert Sleepers disting NT C++ plugins with API v13, deliberate routing and polyphonic CV/gate design, click-safe voice transitions, tests, fact-checked player documentation, and verified GitHub releases. Use for new plugins, plugin fixes, hardware builds, nt_emu work, release preparation, or documentation audits.
 ---
 
 <objective>
-The distingNT is a powerful Eurorack module from Expert Sleepers that supports custom C++ plugins running on ARM Cortex-M7 hardware. These plugins can process audio at full sample rate, handle MIDI, render custom UI, and access all 64 audio/CV busses (12 input + 8 output + 44 aux).
+Develop disting NT C++ plugins that are musically reliable, preset-compatible, documented for players, and releasable as verified ARM objects.
 
-This skill provides everything needed to develop professional-quality C++ plugins for the distingNT hardware, including API documentation, production-ready templates, DSP building blocks, and build system configuration.
+The current verified baseline is API v13: 64 logical buses (12 input, 8 output, 44 aux). Pin the `distingNT_API` submodule and verify the target firmware/API from official Expert Sleepers sources before each release; do not assume this baseline will remain current.
 </objective>
 
-<quick_start>
-<interactive_wizard>
-Use the `/disting-plugin` command for guided plugin development:
+<working_method>
+1. Inspect the real repository before designing: current branch/status, API submodule commit, build targets, tests, release workflow, docs, and existing parameter indices.
+2. Define behavior as observable contracts. For instruments, specify voice ownership, allocation/stealing, gate thresholds, pitch conversion, retrigger behavior, sustain/panic handling, and reconfiguration behavior before changing DSP.
+3. Keep the public control surface small. Expose dedicated inputs only when a signal is inherently audio-rate or per-voice. Prefer the disting NT mapping system for ordinary modulation rather than adding redundant CV input parameters.
+4. Implement with fixed memory and bounded audio-thread work. Avoid allocation, blocking I/O, logging, and unbounded scans in `step()`.
+5. Add native behavioral tests while implementing. Exercise state transitions and discontinuities, not only steady-state audio.
+6. Update player documentation in the same development slice as the behavior it describes.
+7. Before a release, run the fact-check, automated verification, ARM inspection, and release checklist in [production-workflow.md](production-workflow.md).
+8. Treat emulator/native checks, CI, and physical disting NT acceptance as separate evidence. Never report one as proof of another.
+</working_method>
 
-- **Create new plugin**: `/disting-plugin new` - Interactive wizard with simple or advanced modes
-- **Maintain existing**: `/disting-plugin maintain` - Load context for an existing plugin
-- **Menu**: `/disting-plugin` - Choose from options
+<design_rules>
+- Use `numFramesBy4 * 4`; convert host bus numbers to buffer indices exactly once at the boundary.
+- Treat bus parameter value `0` as `None` when the parameter allows it. Never subtract one before validating the value.
+- Respect Add/Replace output mode. State whether a voltage ceiling applies to this plugin's contribution or to the final shared bus.
+- Clamp all externally derived indices, voltages, notes, frequencies, and counts before using them. Extremely out-of-range CV must not crash or produce invalid oscillator increments.
+- Preserve parameter indices in released plugins. Append new parameters to the underlying parameter array; page arrays may present those appended parameters on the correct UI page.
+- When a parameter changes the legal range of another parameter, mutate the instance-owned definition, call `NT_updateParameterDefinition()`, and synchronize the value with the callback-safe host setter. Guard recursive updates.
+- Declare derived bus usage to the host when one routing parameter implies additional buses. Runtime reads and routing metadata must use the same derivation.
+- Reset complete musical state on the supported panic messages, including MIDI realtime Stop (`0xFC`), System Reset (`0xFF`), and channel-mode All Sound Off/All Notes Off (CC 120/123) when the plugin consumes them.
+</design_rules>
 
-The wizard handles GUID generation, parameter setup, feature selection, and generates ready-to-build code.
-</interactive_wizard>
+<polyphonic_cv_gate>
+For a polyphonic gate/CV instrument, read and apply [polyphonic-cv-gate.md](polyphonic-cv-gate.md). Its core model is:
 
-<hardware_development>
-1. Install ARM toolchain: `brew install arm-none-eabi-gcc`
-2. Clone API: `git submodule add https://github.com/expertsleepersltd/distingNT_API.git`
-3. Copy template: Use `simple-plugin.cpp` as starting point
-4. Customize GUID, name, and DSP code
-5. Build: `make hardware`
-6. Deploy: Copy `.o` file to distingNT SD card
-</hardware_development>
+- A gate group owns one gate bus and `Count` consecutive pitch buses immediately after it: pitch voice `i` reads `gateBus + i + 1` in host numbering.
+- Validate the highest derived pitch bus against `kNT_lastBus`, the configured voice ceiling, and all other groups' reservations.
+- Allocate fixed, non-overlapping voice partitions in group order. Reserve the remainder for MIDI; do not let MIDI steal a CV-owned slot or one CV group borrow another group's slot.
+- Use Schmitt hysteresis, explicit sample-and-hold semantics, fresh-edge activation after count increases, and short transition fades for removal/reassignment.
+- Retrigger an audible release tail in place when logical voice identity is unchanged; stealing/reassignment should fade the old sound before resetting phase/filter/envelope state.
+</polyphonic_cv_gate>
 
-<desktop_testing>
-Recommended workflow for faster development:
+<documentation_and_fact_check>
+Documentation is part of implementation, not release cleanup.
 
-1. Install VCV Rack and nt_emu module
-2. Build for testing: `make test` (creates .dylib/.so/.dll)
-3. Load plugin in nt_emu module
-4. Test interactively with debugging
-5. Once working, build for hardware: `make hardware`
+- Keep the public guide player-focused: purpose, installation, controls, defaults, ranges, routing, ownership, S&H behavior, panic behavior, compatibility, and practical examples. Keep build/developer commands in developer docs.
+- Audit every numeric or behavioral claim against code and tests. Audit firmware, API, installation, and hardware claims against current primary sources.
+- Label ambiguous pitch anchors with both MIDI note number and frequency; do not rely on octave-name conventions.
+- Distinguish user envelope Release from internal safety fades, a plugin's own output limiting from the final Add-mode bus, and MIDI channel messages from system/realtime messages.
+- Record unresolved or time-sensitive claims instead of smoothing over uncertainty.
 
-See [testing.md](testing.md) for complete testing workflow.
-</desktop_testing>
-</quick_start>
+Use the claim inventory and release gate in [production-workflow.md](production-workflow.md).
+</documentation_and_fact_check>
+
+<verification>
+Minimum evidence before release:
+
+1. Native unit/behavior tests, including worst-case voice counts and state transitions.
+2. Strict compile warnings and available static analysis.
+3. ARM hardware build with `-fPIC` and no exceptions/RTTI.
+4. Object inspection: ELF32 little-endian ARM relocatable object, exported `pluginEntry`, section/size review, and an understood undefined-symbol set.
+5. Documentation fact-check against the release commit.
+6. nt_emu and/or physical hardware testing appropriate to the change, reported separately.
+7. Clean repository status and a reviewed release diff.
+
+Use [testing.md](testing.md) for desktop/emulator setup and [production-workflow.md](production-workflow.md) for the release gate.
+</verification>
+
+<release_process>
+- Use semantic version intent: breaking change = major, user-visible compatible feature = minor, compatible fix/reliability change = patch. A documentation-only correction normally does not need a version tag.
+- Require explicit user approval at the production tag/release boundary.
+- Use [templates/release.yaml](templates/release.yaml): Linux runner, pinned major action versions, recursive submodules, ARM toolchain, hardware build plus inspection, exact `programs/plug-ins/<name>.o` archive layout, downloadable workflow artifact, and tag-only GitHub Release creation.
+- After pushing the tag, watch the hosted workflow to a terminal result. Then inspect the live GitHub Release, download the published archive, verify its digest and contents, and inspect the shipped `.o` rather than trusting only the workspace build.
+</release_process>
 
 <reference_guides>
-For detailed information:
-
-**API reference**: [reference.md](reference.md) - Complete API reference for distingNT API v13
-**Common patterns**: [examples.md](examples.md) - DSP building blocks and code snippets
-**Quick start guide**: [quick-start.md](quick-start.md) - Step-by-step setup instructions
-**Testing guide**: [testing.md](testing.md) - Test plugins using nt_emu VCV Rack emulator
-**Templates**: Production-ready plugin templates in templates/ directory, including `release.yaml` for GitHub tag releases
+- [production-workflow.md](production-workflow.md) — design through release, including fact-check and post-publish verification
+- [polyphonic-cv-gate.md](polyphonic-cv-gate.md) — reusable gate/CV voice architecture and click-safe transitions
+- [reference.md](reference.md) — API v13 structures and callbacks
+- [examples.md](examples.md) — DSP and API patterns
+- [quick-start.md](quick-start.md) — project setup and first build
+- [testing.md](testing.md) — native, nt_emu, and hardware testing
+- [GUID-CONVENTION.md](GUID-CONVENTION.md) — GUID allocation rules
+- [templates/](templates/) — source, Makefile, and GitHub Actions templates
 </reference_guides>
 
-<capabilities>
-- Full API v13 Coverage: All data structures, functions, callbacks, JSON serialization, slot interface, parameterUiPrefix, dynamic parameter pages
-- Wavetable Support: Load wavetables from SD card, mipmap access, interpolation
-- Production Templates: Simple and advanced templates with wavetable integration
-- DSP Library: Filters, oscillators, envelopes, delays, FIR convolution
-- MIDI Support: Channel messages, realtime messages, SysEx (v9+)
-- Custom UI: Pots, buttons, encoders, display rendering
-- Build System: ARM Cortex-M7 optimized with .text size analysis
-- Final Polish: Static analysis, const-correctness, ROM/RAM placement, and embedded C++ style review before release
-- GitHub Actions Release Template: tag-triggered `release.yaml` that builds hardware `.o` files and publishes disting NT-ready zip archives
-- Memory Management: SRAM, DRAM, DTC, ITC allocation patterns
-- Size Limits: 64KB plugin limit, optimize after 20KB
-</capabilities>
-
 <final_polish>
-Before considering generated plugin code ready to publish or hand to others, run a final polish pass:
+Before handoff or publication:
 
-1. Build with the hardware target and the strictest warning level the project supports. Fix warnings instead of suppressing them unless the warning is clearly false-positive and documented.
-2. Run static analysis when tools are available. Prefer `clang-tidy` with the plugin's actual include paths or `compile_commands.json`; also run `cppcheck --enable=warning,style,performance,portability --std=c++17 --suppress=missingIncludeSystem .` for broad embedded C++ hygiene.
-3. Inspect the final `.o` with `arm-none-eabi-size` and, when investigating placement, `arm-none-eabi-nm -S --size-sort` or `arm-none-eabi-objdump -h` so read-only tables are not accidentally consuming scarce RAM.
-4. Do a manual embedded C++ readability pass focused on generated-code tells:
-   - Use immutable lookup tables for display strings: `static char const * const kModeStrings[] = { "Off", "On" };`
-   - Do not add `NULL`/`nullptr` sentinel entries to fixed-size enum string arrays unless the API explicitly requires a terminated list.
-   - Keep enum string tables exactly aligned with enum values; use `static_assert` or a count constant when possible.
-   - Prefer `constexpr`, `static const`, or `static char const * const` for fixed metadata so the compiler can place it in read-only storage.
-   - Avoid dynamic allocation, blocking I/O, logging, formatting, or expensive table construction in audio-rate callbacks.
-   - Check pointer and reference constness: make both the pointee and pointer immutable when neither should change.
-5. Summarize remaining static-analysis findings, if any, and explain why each was left unresolved.
+1. Fix warnings rather than suppressing them unless the exception is documented.
+2. Run `clang-tidy` with the actual compile database when available and `cppcheck --enable=warning,style,performance,portability --std=c++17 --suppress=missingIncludeSystem .` when appropriate.
+3. Inspect `arm-none-eabi-size -A`, `arm-none-eabi-nm -S --size-sort`, and `arm-none-eabi-readelf -h`. Do not encode a timeless fixed plugin-size limit: firmware memory availability changes, including an increase in firmware 1.16.
+4. Confirm immutable tables and metadata are actually const, enum strings exactly match their ranges, hot callbacks allocate nothing, and every array/index path is bounded.
+5. Review the user-facing diff for stale defaults, renamed controls, changed behavior, missing compatibility notes, or developer-only clutter.
+6. Check `git status`; preserve completed work in the repository's normal durable flow.
 </final_polish>
 
 <success_criteria>
-Plugin development is successful when:
-
-- Plugin compiles without errors for ARM Cortex-M7
-- Static analysis and final embedded C++ polish pass have been run, with warnings fixed or explicitly justified
-- Audio processing works correctly at full sample rate
-- MIDI handling responds to expected messages
-- Custom UI renders properly on distingNT display
-- Plugin loads and runs on hardware or nt_emu emulator
-- Memory allocation stays within SRAM/DRAM limits
-- MIT LICENSE file is included in the plugin directory
+- The requested behavior is covered by deterministic tests and works in the relevant live environment.
+- ARM output is a valid relocatable plugin object exporting `pluginEntry`.
+- Routing metadata matches runtime bus access, including derived polyphonic buses.
+- Voice transitions and configuration changes do not introduce avoidable clicks, stuck notes, or cross-owner stealing.
+- Panic clears every voice and controller state the plugin owns.
+- Player docs match code, tests, packaged defaults, and current official platform facts.
+- The release archive has the exact MicroSD layout and the published artifact has been independently rechecked.
+- The repository is clean, committed, and pushed unless the user explicitly requests otherwise.
 </success_criteria>

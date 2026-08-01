@@ -443,12 +443,12 @@ else
 // ❌ WRONG: All lowercase GUID (reserved for firmware)
 .guid = fourCc('m', 'y', 'f', 'x')
 
-// ⚠️  Has capitals but doesn't follow convention
+// ✅ Valid API form if it is stable and collision-free
 .guid = fourCc('M', 'y', 'f', 'x')
 
-// ✅ CORRECT: [Developer ID][Plugin ID] convention
-.guid = fourCc('T', 'h', 'O', 's')  // Thorinside + Oscillator
-.guid = fourCc('N', 's', 'F', 'x')  // Nealsanche + Effect
+// ✅ Optional [developer namespace][algorithm ID] convention
+.guid = fourCc('T', 'h', 'O', 's')  // thorinside-owned oscillator
+.guid = fourCc('N', 's', 'F', 'x')  // example developer namespace + effect
 ```
 </wrong_guid>
 
@@ -963,16 +963,18 @@ make check
 make size
 
 # All in one
-make clean && make && make check
+make clean
+make hardware inspect
 ```
 </build_commands>
 
 <deployment>
 ```bash
 # Copy to SD card
-cp plugins/my_plugin.o /Volumes/DISTINGNT/
+mkdir -p /Volumes/DISTINGNT/programs/plug-ins
+cp plugins/my_plugin.o /Volumes/DISTINGNT/programs/plug-ins/
 
 # Or with descriptive name
-cp plugins/my_plugin.o /Volumes/DISTINGNT/My\ Cool\ Effect.o
+cp plugins/my_plugin.o /Volumes/DISTINGNT/programs/plug-ins/My\ Cool\ Effect.o
 ```
 </deployment>

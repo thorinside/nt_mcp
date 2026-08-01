@@ -7,20 +7,20 @@ Complete guide to testing your distingNT plugins using the nt_emu VCV Rack emula
 **nt_emu** is a VCV Rack module that emulates the Expert Sleepers Disting NT hardware, enabling desktop development and testing of NT plugins without requiring the physical device.
 
 Key Features:
-- Full API compatibility with distingNT hardware
+- Desktop implementation of the disting NT plug-in API; verify compatibility with the exact API revision pinned by the plugin
 - Desktop testing with standard debugging tools
 - VCV Rack integration for modular patching
-- Hot plugin loading/unloading
+- Fast plug-in loading and iteration (exact reload behavior depends on the nt_emu build)
 - Visual feedback on display
 - MIDI I/O support
-- 28-bus audio system
+- Current 64-bus audio/CV system (12 input, 8 output, 44 aux); verify the emulator build matches the API submodule used by the plugin
 
 Benefits:
 - ✅ Test plugins instantly without SD card deployment
 - ✅ Use standard debuggers (LLDB, GDB, Visual Studio)
 - ✅ Iterate rapidly during development
 - ✅ Test in full modular synthesis environment
-- ✅ No hardware required for development
+- ✅ Many development checks can run without hardware
 </what_is_nt_emu>
 
 <testing_workflow>
@@ -515,64 +515,11 @@ chmod +x test.sh
 </automated_testing_script>
 
 <ci_cd_integration>
-Recommended GitHub Actions release workflow:
+The maintained workflow is [templates/release.yaml](templates/release.yaml). Copy it to `.github/workflows/release.yaml` and replace every `my_plugin` placeholder with the Makefile `PLUGIN_NAME`.
 
-```yaml
-name: Build and Release My Plugin
+It supports manual dispatch for pre-release packaging and `v*` tags for publishing. It checks out recursive submodules, installs the Linux ARM toolchain, runs the hardware build plus object inspection, creates the exact MicroSD layout, uploads a workflow artifact, and creates a GitHub Release only for a tag.
 
-on:
-  push:
-    tags:
-      - "v*"
-
-permissions:
-  contents: write
-
-jobs:
-  build-and-release:
-    runs-on: macos-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          submodules: true
-          fetch-depth: 0
-
-      - name: Install ARM toolchain
-        run: |
-          brew update
-          brew install --cask gcc-arm-embedded
-
-      - name: Verify installation
-        run: |
-          arm-none-eabi-g++ --version
-
-      - name: Build plugin
-        run: |
-          make clean
-          make hardware
-
-      - name: Prepare release archive
-        run: |
-          mkdir -p release/programs/plug-ins
-          cp plugins/my_plugin.o release/programs/plug-ins/
-          cd release
-          zip -r ../my_plugin-plugin.zip programs
-          cd ..
-          echo "Created zip contents:"
-          unzip -l my_plugin-plugin.zip
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: my_plugin-plugin.zip
-          generate_release_notes: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-```
-
-This workflow is available as `templates/release.yaml`. Copy it to `.github/workflows/release.yaml`, replace `my_plugin` with the Makefile `PLUGIN_NAME`, and push a `v*` tag to publish the release archive. It intentionally builds the hardware `.o`; keep desktop `make test` checks local or add a separate CI workflow if needed.
+Keep native behavior tests in a normal push/PR workflow or add them to the release job when they are portable. A green release job is still not physical-module acceptance. Follow the fact-check, approval, and downloaded-artifact verification steps in [production-workflow.md](production-workflow.md).
 </ci_cd_integration>
 </build_system_integration>
 
@@ -699,8 +646,10 @@ void midiMessage(_NT_algorithm* self, uint8_t b0, uint8_t b1, uint8_t b2) {
 <development_workflow>
 1. Write code with test build in mind:
    ```cpp
-   // Use fprintf for debugging (visible in test)
+   // Desktop test build only; compile this out of the ARM plugin.
+   #if !defined(__arm__)
    fprintf(stderr, "Debug: value = %f\n", value);
+   #endif
 
    // Use draw() for visual debugging
    char buf[32];
@@ -715,34 +664,40 @@ void midiMessage(_NT_algorithm* self, uint8_t b0, uint8_t b1, uint8_t b2) {
    - Fix and rebuild
    - Repeat
 
-3. Only build hardware when stable:
+3. Keep ARM builds in the regular loop, then deploy when stable:
    ```bash
    # Test thoroughly first
    make test
    # Load and test in nt_emu
 
-   # Once working, build for hardware
-   make hardware
+   # Catch target-specific failures throughout development
+   make hardware inspect
    ```
 </development_workflow>
 
 <performance_testing>
-Test performance in nt_emu:
+Test performance in nt_emu with desktop-only instrumentation. Do not put `std::chrono`, logging, or formatting into the ARM audio callback:
 
 ```cpp
+#if !defined(__arm__)
 #include <chrono>
+#endif
 
 void step(_NT_algorithm* self, float* busFrames, int numFramesBy4) {
+#if !defined(__arm__)
     auto start = std::chrono::high_resolution_clock::now();
+#endif
 
     // Your DSP code...
 
+#if !defined(__arm__)
     auto end = std::chrono::high_resolution_clock::now();
     auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
 
     if (duration.count() > 100) {  // Flag slow frames
         fprintf(stderr, "Warning: slow frame: %ld µs\n", duration.count());
     }
+#endif
 }
 ```
 </performance_testing>
@@ -780,5 +735,5 @@ Key Difference:
 - **Test**: Native shared library (.dylib/.so/.dll)
 - **Hardware**: ARM relocatable object (.o)
 
-Use nt_emu for all development and testing, then build for hardware only when ready to deploy!
+Use native tests and nt_emu for rapid iteration, keep ARM builds and inspection in the regular loop, and use physical hardware for release-critical acceptance when available.
 </summary>

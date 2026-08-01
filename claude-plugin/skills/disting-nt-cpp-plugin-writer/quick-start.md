@@ -101,6 +101,7 @@ Then replace every `my_plugin` placeholder with the Makefile's `PLUGIN_NAME`, an
 
 - `distingNT_API` committed as a git submodule
 - a `hardware` make target that writes `plugins/<PLUGIN_NAME>.o`
+- an `inspect` make target that validates the ARM relocatable object and exported `pluginEntry`
 - release tags named `v*`, for example `v0.1.0`
 
 The generated zip has the SD-card layout:
@@ -195,13 +196,14 @@ Plugin built successfully: plugins/my_plugin.o
 <step_6_deploy>
 1. Copy to SD card:
    ```bash
-   cp plugins/my_plugin.o /Volumes/DISTINGNT/
+   mkdir -p /Volumes/DISTINGNT/programs/plug-ins
+   cp plugins/my_plugin.o /Volumes/DISTINGNT/programs/plug-ins/
    ```
 
 2. On your distingNT:
-   - Navigate to the file browser
-   - Load `my_plugin.o`
-   - Start using your plugin!
+   - Start the module or remount the card so the plug-in folder is scanned.
+   - Check `Misc / Plug-ins / View info…` if the plug-in does not appear.
+   - Load the plug-in algorithm from `Add algorithm`; presets can also request a previously scanned plug-in.
 </step_6_deploy>
 
 <step_7_release>
@@ -212,7 +214,7 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-The workflow builds on `macos-latest`, installs `gcc-arm-embedded`, runs `make clean && make hardware`, zips the `.o` under `programs/plug-ins/`, and attaches the zip to the release with generated notes.
+The workflow builds on Ubuntu, installs the ARM toolchain, runs `make clean` and `make hardware inspect`, zips the `.o` under `programs/plug-ins/`, uploads the archive for manual runs, and creates a GitHub Release only for `v*` tags. Do not create the production tag until tests, documentation fact-checking, live-test evidence, and explicit release approval are complete; see [production-workflow.md](production-workflow.md).
 </step_7_release>
 </create_first_plugin>
 
@@ -340,8 +342,10 @@ make clean && make && make check
 **Plugin doesn't appear on distingNT:**
 1. Check file has `.o` extension
 2. Verify GUID has at least one capital letter
-3. Rebuild: `make clean && make`
-4. Recopy to SD card
+3. Confirm it is under `/programs/plug-ins/` on the MicroSD card
+4. Rebuild and inspect: `make clean && make hardware inspect`
+5. Recopy it, then restart or remount the card so plug-ins are rescanned
+6. Check `Misc / Plug-ins / View info…` for the scan result and API version
 </plugin_doesnt_load>
 
 <no_audio>
@@ -383,11 +387,13 @@ cp templates/simple-plugin.cpp oscillator.cpp
 # - Add frequency parameter
 # - Implement phase accumulator in step()
 
-# 4. Build and check
-make clean && make && make check
+# 4. Build and inspect
+make clean
+make hardware inspect
 
 # 5. Deploy
-cp plugins/oscillator.o /Volumes/DISTINGNT/
+mkdir -p /Volumes/DISTINGNT/programs/plug-ins
+cp plugins/oscillator.o /Volumes/DISTINGNT/programs/plug-ins/
 
 # 6. Test on hardware
 
@@ -461,11 +467,11 @@ const float* in = busFrames + (pThis->v[kParamInput] - 1) * numFrames;  // ✅ C
 <dont_use_lowercase_guid>
 ```cpp
 .guid = NT_MULTICHAR('m', 'y', 'f', 'x')  // ❌ Wrong - all lowercase (reserved)
-.guid = NT_MULTICHAR('M', 'y', 'f', 'x')  // ⚠️  Has capitals but doesn't follow convention
-.guid = NT_MULTICHAR('T', 'h', 'O', 's')  // ✅ Correct - Thorinside + Oscillator
+.guid = NT_MULTICHAR('M', 'y', 'f', 'x')  // ✅ Valid API form if stable and collision-free
+.guid = NT_MULTICHAR('T', 'h', 'O', 's')  // ✅ thorinside project convention
 ```
 
-Remember: `[Developer ID][Plugin ID]` - First 2 chars = you, Last 2 chars = plugin
+The official rule is at least one capital letter. A two-character developer namespace plus two-character algorithm ID is a useful community convention, not an API requirement; see [GUID-CONVENTION.md](GUID-CONVENTION.md).
 </dont_use_lowercase_guid>
 
 <dont_forget_parameter_pointers>

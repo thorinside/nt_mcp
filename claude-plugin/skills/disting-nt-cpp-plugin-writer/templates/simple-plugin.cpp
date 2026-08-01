@@ -1,6 +1,6 @@
 /*
  * Simple distingNT Plugin Template
- * GUID: [Dev][Plug] e.g., ThOs = Thorinside Oscillator
+ * GUID must contain a capital; optional namespace example: ThOs for a thorinside oscillator
  */
 
 #include <distingnt/api.h>

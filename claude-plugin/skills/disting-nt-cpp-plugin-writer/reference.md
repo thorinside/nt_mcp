@@ -1554,7 +1554,7 @@ int parameterString(_NT_algorithm* self, int p, int v, char* buff) {
 </microtuning>
 
 <size_optimization>
-Plugin .text limit is 64KB. Optimize only after exceeding 20KB.
+Inspect size and memory placement for the pinned firmware rather than relying on a fixed historical byte limit. Firmware 1.16 increased the program memory available to plug-ins, and future firmware may change it again. Optimize when inspection or the module's plug-in scan reports a real constraint, while keeping the audio path bounded throughout development.
 
 <size_analysis>
 ```bash
@@ -1586,51 +1586,10 @@ Note: -ffunction-sections/-fdata-sections enable dead code elimination when dist
 </size_optimization>
 
 <github_actions>
-GitHub Actions workflow for automated builds and releases.
+GitHub Actions workflow for automated builds and releases. Use the maintained [templates/release.yaml](templates/release.yaml) rather than duplicating a workflow here.
 
 <release_workflow>
-Create `.github/workflows/release.yaml`:
-```yaml
-name: Build and Release
-
-on:
-  push:
-    tags:
-      - "v*"
-
-permissions:
-  contents: write
-
-jobs:
-  build-and-release:
-    runs-on: macos-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          submodules: true
-          fetch-depth: 0
-
-      - name: Install ARM toolchain
-        run: |
-          brew update
-          brew install --cask gcc-arm-embedded
-
-      - name: Verify installation
-        run: arm-none-eabi-g++ --version
-
-      - name: Build plugin
-        run: make hardware
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: plugins/*.o
-          generate_release_notes: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-```
+Copy `templates/release.yaml` to `.github/workflows/release.yaml`, replace every `my_plugin` placeholder, and ensure the repository's Makefile supports `hardware` and `inspect`. The maintained workflow packages the exact MicroSD layout, publishes a downloadable artifact for manual runs, and creates a GitHub Release only for `v*` tags.
 </release_workflow>
 
 <release_usage>
@@ -1639,6 +1598,8 @@ Tag and push to trigger release:
 git tag v1.0.0
 git push origin v1.0.0
 ```
+
+Do this only after the fact-check, automated verification, live-test evidence, and explicit production-release approval in [production-workflow.md](production-workflow.md). After the hosted job succeeds, download and inspect the published archive and its ARM object.
 </release_usage>
 </github_actions>
 
@@ -1649,21 +1610,19 @@ git push origin v1.0.0
     (((uint32_t)a << 0) | ((uint32_t)b << 8) | \
      ((uint32_t)c << 16) | ((uint32_t)d << 24))
 
-// GUID Convention: [Developer ID (2 chars)][Plugin ID (2 chars)]
-// First 2 chars = Developer (first letter capitalized from GitHub username)
-// Last 2 chars = Plugin identifier
-.guid = NT_MULTICHAR('T', 'h', 'G', 'R')  // Thorinside + Grids
-.guid = NT_MULTICHAR('N', 's', 'O', 's')  // Nealsanche + Oscillator
-.guid = NT_MULTICHAR('E', 's', 'F', 'x')  // Expertsleepers + Effect
+// The official rule is at least one capital letter.
+.guid = NT_MULTICHAR('M', 'y', 'F', 'x')
+
+// Optional community convention: [developer namespace][algorithm ID]
+.guid = NT_MULTICHAR('T', 'h', 'G', 'R')  // thorinside-owned algorithm
 ```
 
-GUID Convention:
-- **Characters 1-2**: Developer ID (capitalized from GitHub username)
-  - `Th` = thorinside, `Ns` = nealsanche, `Es` = expertsleepers
-- **Characters 3-4**: Plugin ID
-  - `GR` = grids, `Os` = oscillator, `Fx` = effect
-- **Important**: All lowercase reserved for internal firmware algorithms
-- **Must** contain at least one capital letter
+GUID rules:
+- **Must** contain at least one capital letter; all lowercase is reserved for built-in firmware algorithms.
+- Must remain stable and should be collision-free.
+- A two-character developer namespace plus two-character algorithm ID is recommended but not required by the API.
+- Preserve the owning repository's convention; use `Th` only for thorinside-owned projects.
+- See [GUID-CONVENTION.md](GUID-CONVENTION.md).
 </guid_creation>
 
 <array_size>

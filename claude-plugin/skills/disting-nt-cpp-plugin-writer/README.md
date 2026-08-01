@@ -1,161 +1,70 @@
-# Disting NT C++ Plugin Writer Skill
+# Disting NT C++ Plugin Writer
 
-Complete Claude Code skill for developing C++ plugins for the Expert Sleepers distingNT Eurorack module.
+A reusable agent skill for building, testing, documenting, and releasing Expert Sleepers disting NT C++ plugins.
 
-## Created
+The current verified baseline is API v13 with 64 logical buses (12 input, 8 output, 44 aux). Release work must re-check the pinned API and target firmware against official sources rather than treating that statement as timeless.
 
-**Date**: 2025-10-25
-**Status**: Production-ready
-**API Version**: 9 (latest - includes JSON serialization, slot interface, MIDI SysEx)
+## What is included
 
-## Skill Contents
+- `SKILL.md` — operating instructions and release success criteria
+- `production-workflow.md` — behavior contracts, preset compatibility, testing, documentation fact-check, release gate, and post-publish verification
+- `polyphonic-cv-gate.md` — multiple gate groups, consecutive pitch buses, fixed voice ownership, S&H, V/Oct, MIDI coexistence, panic, and de-click transitions
+- `reference.md` — API v13 callback and data-structure reference
+- `examples.md` — DSP and API patterns
+- `quick-start.md` — setup and first build
+- `testing.md` — native, nt_emu, CI, and hardware test guidance
+- `GUID-CONVENTION.md` — GUID allocation guidance
+- `templates/` — simple/advanced source templates, Makefile, and release workflow
 
-### Core Documentation
+## Install with the Skills CLI
 
-- **reference.md** - Complete API v9 reference with JSON serialization, slot interface, MIDI SysEx
-- **examples.md** - DSP patterns, MIDI I/O, DTC memory, timer patterns, quick reference
-- **quick-start.md** - Step-by-step guide to get building in under 10 minutes
-- **testing.md** - Complete testing guide with nt_emu VCV Rack emulator integration
+Install only this skill from GitHub:
 
-### Templates
-
-- **simple-plugin.cpp** - Basic audio effect with JSON serialization
-- **advanced-plugin.cpp** - Full synthesizer with MIDI, custom UI, filters, delay
-- **Makefile** - Dual-target build system (hardware + desktop testing)
-- **release.yaml** - GitHub Actions release workflow for tagged hardware `.o` builds
-
-**Total**: ~5,000 lines of documentation and production-ready code
-
-## How to Use This Skill
-
-When you need to develop a distingNT C++ plugin, this skill will automatically load and provide:
-
-1. **Complete API Reference** - All data structures, functions, and patterns
-2. **Production Templates** - Copy-paste ready starting points
-3. **Quick Start Guide** - Get building in under 10 minutes
-4. **Code Examples** - Common DSP patterns and solutions
-
-## Skill Features
-
-### API v9+ Features
-
-- Core structures and functions (algorithm, factory, parameters)
-- Memory management (SRAM, DRAM, DTC for hot state, ITC)
-- Audio bus system (28 channels, add/replace modes)
-- Parameter system (15+ unit types, pages, dynamic generation)
-- MIDI I/O (channel messages, realtime, SysEx, output generation)
-- Display rendering (256x64 4-bit grayscale, text, shapes)
-- Custom UI (pots, buttons, encoders, soft takeover)
-- JSON serialization for presets (API v7+)
-- Slot interface for algorithm introspection (API v9+)
-- MIDI System Exclusive support (API v9+)
-- Microtuning / Scala (.scl) file loading (async read, note parsing, SD card mount detection)
-- Global resources (sample rate, work buffer, utilities)
-
-### Templates Based On
-
-Production plugins analyzed:
-- **nt_grids** - Rhythm generator with mode switching
-- **nt_enosc** - Oscillator implementation
-- **tin_ear** - Spatial audio processor
-
-Official examples:
-- monosynth.cpp, gainCustomUI.cpp, multiple.cpp
-
-### DSP Building Blocks
-
-Included implementations:
-- Biquad filter (with coefficient calculation)
-- One-pole lowpass filter
-- Delay line (circular buffer)
-- ADSR envelope generator
-- Phase accumulator oscillator
-- Multiple waveforms (sine, square, saw, triangle)
-- Smooth parameter changes
-- Trigger detection
-- Clipping (soft and hard)
-
-## File Structure
-
-```
-disting-nt-cpp-plugin-writer/
-├── SKILL.md              # Skill metadata
-├── README.md             # This file
-├── reference.md          # Complete API reference
-├── examples.md           # Code snippets and patterns
-├── quick-start.md        # Getting started guide
-└── templates/
-    ├── simple-plugin.cpp # Basic template
-    ├── advanced-plugin.cpp # Advanced template
-    ├── Makefile          # Build configuration
-    └── release.yaml      # GitHub Actions release workflow
+```bash
+npx skills add thorinside/nt_mcp --skill disting-nt-cpp-plugin-writer
 ```
 
-## Quick Reference
+Use the CLI's `--global`, `--agent`, `--copy`, and `--yes` options when you want a non-interactive, agent-specific global installation.
 
-### Start New Plugin
+## Claude Code plugin installation
 
-1. Copy template: `cp templates/simple-plugin.cpp my_plugin.cpp`
-2. Copy Makefile: `cp templates/Makefile .`
-3. Edit Makefile: Set `PLUGIN_NAME` and `SOURCES`
-4. Change GUID to unique 4-char ID (must have ≥1 capital letter)
-5. Update name and description
-6. Implement DSP in `step()` function
-7. **Test first**: `make test` → Load in nt_emu
-8. **Deploy when ready**: `make hardware` → Copy `.o` to SD card
-9. **Release when ready**: copy `templates/release.yaml` to `.github/workflows/release.yaml`, replace `my_plugin`, then push a `v*` tag
+The same skill is included in the complete Disting NT Toolkit:
 
-### Essential Patterns
-
-```cpp
-// Always multiply by 4
-int numFrames = numFramesBy4 * 4;
-
-// Bus access (subtract 1)
-const float* in = busFrames + (pThis->v[kParamInput] - 1) * numFrames;
-
-// Respect output mode
-out[i] = replace ? sample : (out[i] + sample);
-
-// GUID must have capital
-.guid = NT_MULTICHAR('M', 'y', 'F', 'x')
+```bash
+claude plugin marketplace add thorinside/nt_mcp --sparse .claude-plugin claude-plugin
+claude plugin install disting-nt-toolkit@nt-mcp
 ```
 
-## Research Sources
+## Core design guidance
 
-- distingNT_API GitHub repository (official)
-- Production plugins: nt_grids, nt_enosc, tin_ear
-- Official examples from Expert Sleepers
-- API header complete analysis
-- Real-world build systems
+- Keep the control surface small: gate/pitch deserve explicit per-voice routing; ordinary parameter modulation should use host mappings.
+- Preserve released parameter indices by appending new parameters, then place them on the correct UI page through page index arrays.
+- For poly CV, derive pitch bus `i` as `gateBus + i + 1` in one-based host numbering and declare the same derived routing to the host.
+- Partition fixed voice memory by CV group, leaving only the unreserved suffix for MIDI.
+- Separate logical retrigger from voice reassignment: retrigger Release tails in place; fade before stealing or reconfiguring a sounding slot.
+- Reset all owned musical/controller state on promised panic messages and require fresh CV edges after panic.
+- Update player docs with the behavior, then fact-check numeric/behavioral claims against code/tests and platform claims against primary sources before release.
+- Verify the published archive and shipped ARM object after GitHub Actions completes.
 
-## Quality Metrics
+## Release template
 
-- **API Coverage**: 100% of API v6
-- **Examples**: 50+ code snippets
-- **Patterns**: 15+ documented patterns
-- **Templates**: Build-ready, production quality
-- **Documentation**: Comprehensive with progressive learning
+`templates/release.yaml` provides:
 
-## External Resources
+- manual build dispatch and tag-triggered release;
+- Ubuntu ARM toolchain installation;
+- recursive submodule checkout;
+- hardware build and object inspection;
+- exact `programs/plug-ins/<plugin>.o` archive layout;
+- downloadable workflow artifact;
+- GitHub Release creation only for `v*` tags.
 
-- **API GitHub**: https://github.com/expertsleepersltd/distingNT_API
-- **Forum**: https://www.modwiggler.com/forum/viewtopic.php?t=287914
-- **License**: MIT (distingNT API)
+Replace every `my_plugin` placeholder with the Makefile `PLUGIN_NAME`, validate the YAML, and test the workflow before the first production tag.
 
-## Version History
+## Primary sources
 
-### v1.0 (2025-10-25)
-- Initial release
-- Complete API v6 documentation
-- Simple and advanced templates
-- Build system configuration
-- Quick start guide
-- DSP building blocks
-- Based on production plugins
+- [Official disting NT C++ API](https://github.com/expertsleepersltd/distingNT_API)
+- [Official firmware updates and matching manuals](https://www.expert-sleepers.co.uk/distingNTfirmwareupdates.html)
 
----
+## License
 
-**Ready for production use!** 🎵🎛️
-
-This skill provides everything needed to create professional distingNT C++ plugins from scratch.
+MIT

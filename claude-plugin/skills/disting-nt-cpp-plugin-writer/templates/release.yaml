@@ -4,34 +4,38 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
   build-and-release:
-    runs-on: macos-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
-          submodules: true
+          submodules: recursive
           fetch-depth: 0
 
       - name: Install ARM toolchain
         run: |
-          brew update
-          brew install --cask gcc-arm-embedded
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-dev zip unzip
 
-      - name: Verify installation
+      - name: Verify toolchain
         run: |
           arm-none-eabi-g++ --version
+          arm-none-eabi-nm --version
+          arm-none-eabi-readelf --version
 
-      - name: Build plugin
+      - name: Build and inspect plugin
         run: |
           make clean
-          make hardware
+          make ARM_CXX=arm-none-eabi-g++ hardware inspect
+          arm-none-eabi-size -A plugins/my_plugin.o
 
       - name: Prepare release archive
         run: |
@@ -40,13 +44,18 @@ jobs:
           cd release
           zip -r ../my_plugin-plugin.zip programs
           cd ..
-          echo "Created zip contents:"
           unzip -l my_plugin-plugin.zip
 
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: my_plugin-plugin
+          path: my_plugin-plugin.zip
+          if-no-files-found: error
+
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v3
         with:
           files: my_plugin-plugin.zip
           generate_release_notes: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -280,9 +280,9 @@ LANDING_HTML = r'''<!doctype html>
     </section>
 
     <section id="skills">
-      <div class="section-title"><h2>Claude Code skills bundle</h2><span class="pill">disting-nt-toolkit</span></div>
+      <div class="section-title"><h2>Disting NT agent skills</h2><span class="pill">disting-nt-toolkit</span></div>
       <div class="grid">
-        <article class="card"><h3>C++ plugin writer</h3><p>API v13 guidance, ARM build templates, DSP blocks, MIDI callbacks, custom UI, memory sections, and nt_emu testing workflow.</p></article>
+        <article class="card"><h3>C++ plugin writer</h3><p>API v13 guidance, polyphonic CV/gate ownership, click-safe voice transitions, player-doc fact checking, ARM inspection, and verified release workflows.</p></article>
         <article class="card"><h3>Lua scripter</h3><p>Lua 5.4.6 control scripts for CV, gates, triggers, modulation, and practical 1000Hz Disting NT scripting patterns.</p></article>
         <article class="card"><h3>/disting-plugin wizard</h3><p>An interactive Claude Code command that scaffolds or maintains C++ plugins using the bundled templates.</p></article>
       </div>
@@ -293,10 +293,12 @@ LANDING_HTML = r'''<!doctype html>
       <div class="split">
         <div class="steps">
           <div class="step"><div><strong>Quick install from this site</strong><br/>Downloads the packaged plugin and installs it through Claude Code’s plugin manager when available.</div></div>
-          <div class="step"><div><strong>Public repo path</strong><br/>This repository is structured as a Claude Code marketplace. Once public, users can add it directly.</div></div>
+          <div class="step"><div><strong>Skills CLI</strong><br/>Install an individual skill from GitHub into Codex, Claude Code, or another supported agent.</div></div>
+          <div class="step"><div><strong>Public repo path</strong><br/>This repository is a Claude Code marketplace that users can add directly.</div></div>
           <div class="step"><div><strong>Use both together</strong><br/>Install the skills, add the MCP server, then ask Claude to search examples while generating your plugin.</div></div>
         </div>
         <div>
+          <div class="code"><button class="copy">copy</button><pre><code>npx skills add thorinside/nt_mcp --skill disting-nt-cpp-plugin-writer</code></pre></div>
           <div class="code"><button class="copy">copy</button><pre><code>curl -fsSL __BASE_URL__/install.sh | bash</code></pre></div>
           <div class="code"><button class="copy">copy</button><pre><code>claude plugin marketplace add thorinside/nt_mcp --sparse .claude-plugin claude-plugin
 claude plugin install disting-nt-toolkit@nt-mcp

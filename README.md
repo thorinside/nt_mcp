@@ -13,7 +13,7 @@ with BM25 ranking, so searching and rebuilding require no embedding API or API k
 
 This repo includes a distributable Claude Code plugin in `claude-plugin/` and a marketplace manifest in `.claude-plugin/marketplace.json`.
 
-After publishing the repo publicly, users can install the skills and MCP from a shell with:
+Users can install the skills and MCP from the public repository with:
 
 ```bash
 claude plugin marketplace add thorinside/nt_mcp --sparse .claude-plugin claude-plugin
@@ -22,6 +22,16 @@ claude mcp add --transport http --scope user nt-mcp https://nt-mcp.fly.dev/mcp
 ```
 
 If the GitHub repo lives under another owner/name, replace `thorinside/nt_mcp`.
+
+## Install the agent skills with `npx skills`
+
+Install the C++ plugin skill independently in Codex, Claude Code, or another supported agent:
+
+```bash
+npx skills add thorinside/nt_mcp --skill disting-nt-cpp-plugin-writer
+```
+
+The repository also contains `disting-nt-lua-scripter`; omit `--skill` to choose from all discovered skills.
 
 ## Local development
 

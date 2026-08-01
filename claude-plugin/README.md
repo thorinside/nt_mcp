@@ -4,13 +4,13 @@ Claude Code plugin for Expert Sleepers disting NT development.
 
 ## What it includes
 
-- `disting-nt-cpp-plugin-writer` — C++ plugin development skill with API v13 notes, DSP patterns, templates, MIDI, custom UI, and testing guidance.
+- `disting-nt-cpp-plugin-writer` — C++ plugin development skill with API v13, polyphonic CV/gate architecture, click-safe voice transitions, tests, fact-checked docs, templates, and verified releases.
 - `disting-nt-lua-scripter` — Lua 5.4.6 control script skill for CV, gate, trigger, and modulation workflows.
 - `/disting-plugin` — interactive wizard for creating or maintaining C++ disting NT plugins.
 
 ## Install from this marketplace repo
 
-After this repository is public, install the plugin and hosted MCP from a shell:
+Install the plugin and hosted MCP from the public repository:
 
 ```bash
 claude plugin marketplace add thorinside/nt_mcp --sparse .claude-plugin claude-plugin
@@ -19,6 +19,14 @@ claude mcp add --transport http --scope user nt-mcp https://nt-mcp.fly.dev/mcp
 ```
 
 If the repo is published under another GitHub owner/name, replace `thorinside/nt_mcp` with that repository.
+
+## Install an individual skill with `npx skills`
+
+```bash
+npx skills add thorinside/nt_mcp --skill disting-nt-cpp-plugin-writer
+```
+
+This installs the same packaged source for supported coding agents without installing the Claude Code command or MCP configuration.
 
 ## Direct install from the nt-mcp site
 
