@@ -31,6 +31,15 @@ The current verified baseline is API v13: 64 logical buses (12 input, 8 output, 
 - Reset complete musical state on the supported panic messages, including MIDI realtime Stop (`0xFC`), System Reset (`0xFF`), and channel-mode All Sound Off/All Notes Off (CC 120/123) when the plugin consumes them.
 </design_rules>
 
+<memory_budgeting>
+When object sections, loader errors, or plug-in memory pressure matter, read [memory-budgeting.md](memory-budgeting.md).
+
+- Treat pool sizes and loader placement as dated firmware facts, not API guarantees; inspect the pinned firmware and the real ARM object.
+- Put persistent per-instance data in memory requested by `calculateRequirements()` rather than static DTC allocations.
+- Use `NT_globals.workBuffer` only for non-persistent scratch that fits `workBufferSizeBytes`; it resides in DTC.
+- Do not assume cold plug-in code can run from flash or that proposed relocation changes exist until the target firmware proves they do.
+</memory_budgeting>
+
 <polyphonic_cv_gate>
 For a polyphonic gate/CV instrument, read and apply [polyphonic-cv-gate.md](polyphonic-cv-gate.md). Its core model is:
 
@@ -76,6 +85,7 @@ Use [testing.md](testing.md) for desktop/emulator setup and [production-workflow
 
 <reference_guides>
 - [production-workflow.md](production-workflow.md) — design through release, including fact-check and post-publish verification
+- [memory-budgeting.md](memory-budgeting.md) — dated loader placement, pool, `calculateRequirements()`, and `workBuffer` facts
 - [polyphonic-cv-gate.md](polyphonic-cv-gate.md) — reusable gate/CV voice architecture and click-safe transitions
 - [reference.md](reference.md) — API v13 structures and callbacks
 - [examples.md](examples.md) — DSP and API patterns

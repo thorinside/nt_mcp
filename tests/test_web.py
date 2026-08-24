@@ -32,6 +32,7 @@ def test_plugin_archive_contains_manifest_and_skills() -> None:
     assert "disting-nt-toolkit/.claude-plugin/plugin.json" in names
     assert "disting-nt-toolkit/.mcp.json" in names
     assert "disting-nt-toolkit/skills/disting-nt-cpp-plugin-writer/SKILL.md" in names
+    assert "disting-nt-toolkit/skills/disting-nt-cpp-plugin-writer/memory-budgeting.md" in names
     assert "disting-nt-toolkit/skills/disting-nt-cpp-plugin-writer/production-workflow.md" in names
     assert "disting-nt-toolkit/skills/disting-nt-cpp-plugin-writer/polyphonic-cv-gate.md" in names
     assert "disting-nt-toolkit/skills/disting-nt-cpp-plugin-writer/templates/release.yaml" in names
