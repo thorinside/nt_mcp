@@ -43,8 +43,12 @@ Expert Sleepers added the macro and an official usage example in SDK commit
 [`api.h`](https://github.com/expertsleepersltd/distingNT_API/blob/5a4910d1d4233180114d6aee5ddaa4b8aec577e8/include/distingnt/api.h)
 and [`examples/gain.cpp`](https://github.com/expertsleepersltd/distingNT_API/blob/5a4910d1d4233180114d6aee5ddaa4b8aec577e8/examples/gain.cpp),
 which annotates `pluginEntry`. Verified against these primary sources on2026-10-27.
-The header does not state the minimum firmware release; verify target loader
-support rather than inferring it from SDK availability or API version alone.
+The header does not state the minimum firmware release. Direct hardware
+acceptance on2026-10-27 verified this mechanism on firmwarev1.19.0: DRAM-tagged
+construction, UI/metadata and preset callbacks executed while two plugin images
+were co-loaded. This establishes a known-working firmware, not the earliest
+supported release; verify the actual target rather than inferring compatibility
+from SDK availability or API version alone.
 
 For shared ARM/desktop sources, use a project wrapper: Mach-O section syntax is
 different, so host tests should leave ordinary sections. Optional `noinline`
@@ -84,7 +88,11 @@ or host test alone does not prove target loading and execution.
    that a dated pool size is a permanent ABI limit.
 4. Add a placement regression: cold functions stay in DRAM; hot DSP/MIDI/cursor
    functions stay in ordinary executable sections. Run behavioral/sanitizer tests,
-   static analysis and the ARM import guard on the same final artifact.
+   static analysis and the ARM import guard on the same final artifact. Host libc
+   availability is not evidence of firmware exports: v1.19.0 rejected a newly
+   introduced `memchr` import during this acceptance. Use an explicit verified
+   import allowlist and bounded local alternatives for unverified calls. Only
+   claim another libc call is unsupported after checking that specific export.
 5. With authorization, reset/rescan or reboot as required to unload old plugin
    images, then physically co-load the intended combination. Removing an
    algorithm instance alone need not unload its plugin image. Preserve the user's
