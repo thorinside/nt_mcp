@@ -28,6 +28,10 @@ def test_plugin_archive_contains_manifest_and_skills() -> None:
     archive_bytes = build_plugin_archive()
     with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode="r:gz") as archive:
         names = set(archive.getnames())
+        memory = archive.extractfile('disting-nt-toolkit/skills/disting-nt-cpp-plugin-writer/memory-budgeting.md').read().decode()
+        skill = archive.extractfile('disting-nt-toolkit/skills/disting-nt-cpp-plugin-writer/SKILL.md').read().decode()
+        assert '_NT_DRAM_SECTION' in memory and '.text.nt_dram' in memory
+        assert '_NT_DRAM_SECTION' in skill
 
     assert "disting-nt-toolkit/.claude-plugin/plugin.json" in names
     assert "disting-nt-toolkit/.mcp.json" in names

@@ -37,7 +37,7 @@ When object sections, loader errors, or plug-in memory pressure matter, read [me
 - Treat pool sizes and loader placement as dated firmware facts, not API guarantees; inspect the pinned firmware and the real ARM object.
 - Put persistent per-instance data in memory requested by `calculateRequirements()` rather than static DTC allocations.
 - Use `NT_globals.workBuffer` only for non-persistent scratch that fits `workBufferSizeBytes`; it resides in DTC.
-- Do not assume cold plug-in code can run from flash or that proposed relocation changes exist until the target firmware proves they do.
+- Use `_NT_DRAM_SECTION` for cold UI/metadata/serialization code when the pinned SDK and target loader support it; verify actual symbol placement and physical co-loading. Keep timing-critical code in fast memory. See the memory guide for host guards and dated pool limits.
 </memory_budgeting>
 
 <polyphonic_cv_gate>

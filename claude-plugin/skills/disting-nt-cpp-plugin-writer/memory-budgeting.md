@@ -1,27 +1,108 @@
 # Plug-in memory budgeting
 
-Use this reference when diagnosing loader limits, reviewing object sections, or deciding where plug-in state and scratch buffers belong.
+Use this when a loader rejects `.text`, reviewing ARM sections, or deciding where
+code, per-instance state and scratch belong. Diagnose the exhausted pool before
+removing functionality or increasing a different allocation.
 
-## Authority and date
+## Separate the budgets
 
-The pool and loader details below were stated by Expert Sleepers (`os`) in the public `#disting-nt-c-api` Discord discussion on 2026-08-21 and 2026-08-22. Os explicitly said the pool sizes are not guaranteed to remain the same. Re-check the target firmware, API, module `View info`, and the actual ARM object before treating any number or section placement as current.
+1. **Loaded plugin image:** executable sections, readonly tables, static data and
+   relocations consume loader pools. Co-loading two plugin binaries must fit
+   together. A multi-factory binary includes all its engine code, even when only
+   one factory is selected.
+2. **Per-instance allocations:** `calculateRequirements()` requests SRAM, DRAM,
+   DTC and ITC from the algorithm allocation pools. These are not the plugin's
+   ELF code-size budget. A global memory screen with free DRAM or a12 KiB ITC
+   entry does not establish available plugin-loader `.text` space.
+3. **Temporary scratch:** `NT_globals.workBuffer` is DTC scratch. Check
+   `workBufferSizeBytes`; retain no data across callbacks and keep a safe fallback.
 
-## Current memory model from that discussion
+Compare the module's plugin-specific **Misc / Plug-ins / View info** with actual
+ELF sections. `arm-none-eabi-size`'s headline `text` combines executable code and
+readonly data; it is not a measurement of ordinary fast `.text` alone.
 
-- The stated pools were 64 KiB ITC, 24 KiB DTC, and 512 KiB DRAM.
-- In two inspected plug-ins, module `View info` matched `.text` to ITC, `.data` plus `.data.rel.ro` to DTC, and `.rodata` to DRAM, within alignment. Treat this as observed loader behavior, not a stable ABI contract.
-- The 24 KiB DTC pool applies to static allocations such as `.bss`. Static DTC is discouraged for plug-in-owned state.
-- Memory requested per instance through `calculateRequirements()` comes from the much larger global pool also used by built-in algorithms; it is not part of the 24 KiB static-DTC budget. Put persistent plug-in data in the requested SRAM, DRAM, or DTC blocks as appropriate.
-- `NT_globals.workBuffer` is in DTC and is intended for temporary data that does not persist outside `step()`. The API exposes its size at runtime through `workBufferSizeBytes`, so check the available size before use and retain a safe fallback when necessary.
-- Built-in algorithm code runs mostly from flash, with selected performance-critical functions in ITC. This does not provide a supported route for custom plug-in code to execute from flash.
+## Supported DRAM code placement
 
-## Do not budget proposed changes
+The SDK now provides a mechanism that was still only proposed in the August2026
+notes: `_NT_DRAM_SECTION` places a compiled function in `.text.nt_dram`, the
+loader's DRAM-code section, instead of ordinary fast code.
 
-- Moving cold code between memory regions was only discussed as a possibility. Cross-region calls can require veneer functions, and no cold-code placement mechanism was established.
-- Moving `.data.rel.ro` and `.data.rel.ro.local` into DRAM was identified as a plausible future loader change, not current behavior.
-- Installing custom plug-in code into the execute-in-place flash was not being pursued: the processor cannot write the same flash from which it is executing, and a RAM-resident writeback scheme was considered too risky and complex.
-- A 12 KiB ITC reservation for the built-in 3pot algorithm was discussed as firmware-owned space. It is not available plug-in capacity and must not be included in a plug-in budget unless released by verified target firmware.
+```cpp
+#include <distingnt/api.h>
 
-## Practical inspection
+_NT_DRAM_SECTION
+bool draw(_NT_algorithm* self) {
+    // Existing display implementation; only its code placement changes.
+    return false;
+}
+```
 
-Use `arm-none-eabi-size -A`, `arm-none-eabi-readelf -S`, and `arm-none-eabi-nm -S --size-sort -C` to explain the object, then compare those sections with the module's `View info`. Optimize only against an observed constraint on the target firmware; never hard-code the dated pool values into plug-in behavior.
+Expert Sleepers added the macro and an official usage example in SDK commit
+[`5a4910d1d4233180114d6aee5ddaa4b8aec577e8`](https://github.com/expertsleepersltd/distingNT_API/commit/5a4910d1d4233180114d6aee5ddaa4b8aec577e8)
+(2026-09-07). See
+[`api.h`](https://github.com/expertsleepersltd/distingNT_API/blob/5a4910d1d4233180114d6aee5ddaa4b8aec577e8/include/distingnt/api.h)
+and [`examples/gain.cpp`](https://github.com/expertsleepersltd/distingNT_API/blob/5a4910d1d4233180114d6aee5ddaa4b8aec577e8/examples/gain.cpp),
+which annotates `pluginEntry`. Verified against these primary sources on2026-10-27.
+The header does not state the minimum firmware release; verify target loader
+support rather than inferring it from SDK availability or API version alone.
+
+For shared ARM/desktop sources, use a project wrapper: Mach-O section syntax is
+different, so host tests should leave ordinary sections. Optional `noinline`
+prevents a cold helper being copied back into hot callers; it is a project
+placement choice, not part of the SDK macro.
+
+```cpp
+#if defined(__arm__)
+#define NT_COLD _NT_DRAM_SECTION __attribute__((noinline))
+#else
+#define NT_COLD
+#endif
+```
+
+Good candidates: rendering, menus, metadata discovery/validation, construction,
+and preset serialization. Keep sample DSP, clock/gate processing, MIDI receipt
+and timing-critical atomics/handoffs in fast code unless measurements justify a
+change. Review the call graph: a UI helper called from audio still consumes audio
+time. Placement changes require latency/CPU checks as well as unchanged logic.
+
+The attribute changes compiled code placement, not `req.dram`, runtime behaviour
+or file format. It does not move arbitrary `.data.rel.ro` tables or enable custom
+code in flash. Cross-region calls may require loader veneers: a successful link
+or host test alone does not prove target loading and execution.
+
+## Inspect, budget, verify
+
+1. Run `arm-none-eabi-size -A`, `arm-none-eabi-readelf -SW`, and
+   `arm-none-eabi-readelf -sW`; use `arm-none-eabi-nm -S --size-sort -C` to locate
+   large functions. Confirm **each intended function's actual section**. Inlining
+   and helpers can leave code elsewhere.
+2. Report separately: ordinary executable `.text*` excluding `.text.nt_dram`,
+   `.text.nt_dram`, `.rodata*`, and static `.data*`/`.bss*`. Compiler-generated
+   `.rodata.nt_dram.*` strings remain readonly data, not additional code.
+3. Sum ordinary fast code across the intended plugin binaries, leaving explicit
+   alignment/veneer headroom. Make scenario budgets configurable, not assertions
+   that a dated pool size is a permanent ABI limit.
+4. Add a placement regression: cold functions stay in DRAM; hot DSP/MIDI/cursor
+   functions stay in ordinary executable sections. Run behavioral/sanitizer tests,
+   static analysis and the ARM import guard on the same final artifact.
+5. With authorization, reset/rescan or reboot as required to unload old plugin
+   images, then physically co-load the intended combination. Removing an
+   algorithm instance alone need not unload its plugin image. Preserve the user's
+   preset before any reset or structural test. Compare plugin View info, test
+   cross-region execution and timing, and record hardware evidence separately.
+
+## Historical pool facts and remaining limits
+
+Os's public `#disting-nt-c-api` discussion on2026-08-21/22 stated loader pools of
+64 KiB ITC,24 KiB DTC and512 KiB DRAM; those capacities were explicitly not
+promised permanent. In two inspected plugins, View info matched ordinary `.text`
+to ITC, `.data`/`.data.rel.ro` to DTC, and `.rodata` to DRAM within alignment.
+These are dated observations, not universal limits.
+
+Persistent per-instance state belongs in requested algorithm memory rather than
+static DTC. Immutable pointer-containing tables may still land in `.data.rel.ro`;
+verify ELF placement rather than assuming `const` means DRAM. Moving those tables
+was discussed separately; `_NT_DRAM_SECTION` is not evidence that their loader
+placement changed. Built-in code mostly runs from flash, which is not a supported
+custom-plugin destination. A discussed12 KiB3pot ITC reservation is firmware-owned
+space, not additional plugin capacity.
