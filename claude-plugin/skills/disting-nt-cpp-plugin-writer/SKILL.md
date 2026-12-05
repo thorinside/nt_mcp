@@ -68,7 +68,7 @@ Minimum evidence before release:
 1. Native unit/behavior tests, including worst-case voice counts and state transitions.
 2. Strict compile warnings and available static analysis.
 3. ARM hardware build with `-fPIC` and no exceptions/RTTI.
-4. Object inspection: ELF32 little-endian ARM relocatable object, exported `pluginEntry`, section/size review, and an understood undefined-symbol set.
+4. Object inspection: ELF32 little-endian ARM relocatable object, exported `pluginEntry`, section/size review, understood undefined-symbol set, and zero symbols mixing `R_ARM_GOT_BREL` with `R_ARM_ABS32` or other relocations (see [memory-budgeting.md](memory-budgeting.md)).
 5. Documentation fact-check against the release commit.
 6. nt_emu and/or physical hardware testing appropriate to the change, reported separately.
 7. Clean repository status and a reviewed release diff.

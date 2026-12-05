@@ -366,7 +366,7 @@ make clean && make && make check
 1. Add array bounds checking
 2. Initialize all memory in `construct()`
 3. Check for division by zero
-4. Verify pointer access
+4. Verify pointer access — in multi-file `-fPIC` builds, check `arm-none-eabi-readelf -W -r` for symbols mixing `R_ARM_GOT_BREL` and `R_ARM_ABS32` (see [memory-budgeting.md](memory-budgeting.md))
 </crashes>
 </troubleshooting>
 

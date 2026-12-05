@@ -32,6 +32,8 @@ def test_plugin_archive_contains_manifest_and_skills() -> None:
         skill = archive.extractfile('disting-nt-toolkit/skills/disting-nt-cpp-plugin-writer/SKILL.md').read().decode()
         assert '_NT_DRAM_SECTION' in memory and '.text.nt_dram' in memory
         assert '_NT_DRAM_SECTION' in skill
+        assert 'R_ARM_GOT_BREL' in memory and 'R_ARM_ABS32' in memory
+        assert 'R_ARM_GOT_BREL' in skill
 
     assert "disting-nt-toolkit/.claude-plugin/plugin.json" in names
     assert "disting-nt-toolkit/.mcp.json" in names

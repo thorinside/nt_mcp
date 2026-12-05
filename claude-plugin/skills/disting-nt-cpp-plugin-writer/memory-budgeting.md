@@ -99,6 +99,33 @@ or host test alone does not prove target loading and execution.
    preset before any reset or structural test. Compare plugin View info, test
    cross-region execution and timing, and record hardware evidence separately.
 
+## ELF relocation hygiene (`R_ARM_GOT_BREL` + `R_ARM_ABS32` collision)
+
+On physical disting NT hardware (observed 2026-12-04 during `nt_marbles` hardware debugging), the on-device ELF loader corrupts `R_ARM_ABS32` pointer-table entries whenever the **same symbol** also has an `R_ARM_GOT_BREL` relocation in code: the loader writes the symbol's **GOT offset** (e.g. `0x00000020`) into the data pointer slot instead of its relocated SDRAM address (`0x81xxxxxx`).
+
+This commonly happens in multi-file `-fPIC` plugins (such as Eurorack/Mutable ports) when an `extern` lookup table or function is both stored in a static pointer array (`R_ARM_ABS32` in `.data.rel` / `.data.rel.ro`) and referenced directly from code in another translation unit (`R_ARM_GOT_BREL` in `.text`). Native/emulator linkers (`ld64`, GNU `ld`) handle this normally, so the bug only manifests on physical hardware — where dereferencing the small GOT offset reads Cortex-M7 ITCM memory as garbage floats/data instead of faulting.
+
+**Prevention and CI check:**
+- Access table-backed symbols consistently through one path (e.g., index the pointer table rather than taking both a direct `extern` reference and a pointer-table entry), and remove unused pointer tables that alias live LUTs.
+- Gate every hardware build's `inspect` target on `arm-none-eabi-readelf -W -r <plugin>.o`, failing if any symbol carries `R_ARM_GOT_BREL` together with `R_ARM_ABS32` (or any other relocation type):
+
+```bash
+python3 -c '
+import re, subprocess, sys
+from collections import defaultdict
+out = subprocess.check_output(["arm-none-eabi-readelf", "-W", "-r", sys.argv[1]], text=True)
+by_sym = defaultdict(set)
+for line in out.splitlines():
+    m = re.match(r"^[0-9a-f]+\s+[0-9a-f]+\s+(\S+)\s+(?:[0-9a-f]+\s+)?(\S+)$", line.strip())
+    if m and m.group(1).startswith("R_ARM_"):
+        by_sym[m.group(2)].add(m.group(1))
+bad = [(s, sorted(t)) for s, t in sorted(by_sym.items()) if "R_ARM_GOT_BREL" in t and len(t) > 1]
+if bad:
+    for s, t in bad: print(f"GOT collision: {s}: {t}", file=sys.stderr)
+    sys.exit(1)
+' plugins/<plugin>.o
+```
+
 ## Historical pool facts and remaining limits
 
 Os's public `#disting-nt-c-api` discussion on2026-08-21/22 stated loader pools of
